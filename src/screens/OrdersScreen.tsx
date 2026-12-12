@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Typography';
 import * as Clipboard from 'expo-clipboard';
+import { BackButton } from '../components/BackButton';
 import { Ionicons } from '@expo/vector-icons';
 
 import { api, Order } from '../api';
@@ -130,11 +131,9 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[GREEN]} tintColor={GREEN} />}
     >
       <View style={styles.header}>
-        <Pressable onPress={onBack} style={styles.backButton}>
-          <Ionicons name="chevron-back" size={22} color="#1F2933" style={{ marginLeft: -2 }} />
-        </Pressable>
+        <BackButton onPress={onBack} />
         <Text style={styles.title}>Your orders</Text>
-        <Pressable onPress={refresh} style={styles.backButton} accessibilityLabel="Refresh orders">
+        <Pressable onPress={refresh} style={styles.roundButton} accessibilityLabel="Refresh orders">
           <Ionicons name="refresh" size={20} color="#1F2933" />
         </Pressable>
       </View>
@@ -395,11 +394,11 @@ const styles = StyleSheet.create({
   page: { backgroundColor: '#F6F8FA', flex: 1 },
   content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  backButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
-  title: { color: DARK, fontSize: 21, fontWeight: '400' },
+  roundButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
+  title: { color: DARK, fontSize: 21, fontWeight: '700' },
 
   emptyState: { alignItems: 'center', marginTop: 70, paddingHorizontal: 24 },
-  emptyTitle: { color: DARK, fontSize: 18, marginTop: 14 },
+  emptyTitle: { color: DARK, fontSize: 18, fontWeight: '700', marginTop: 14 },
   emptyText: { color: MUTED, fontSize: 14, marginTop: 6, textAlign: 'center' },
   primaryButton: { backgroundColor: '#FFC107', borderRadius: 10, marginTop: 20, paddingHorizontal: 22, paddingVertical: 12 },
   primaryButtonText: { color: DARK, fontSize: 14, fontWeight: '700' },
@@ -414,7 +413,7 @@ const styles = StyleSheet.create({
   filterRow: { gap: 8, marginBottom: 14, paddingRight: 4 },
   filterChip: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingVertical: 7 },
   filterChipSelected: { backgroundColor: DARK, borderColor: DARK },
-  filterText: { color: DARK, fontSize: 13 },
+  filterText: { color: DARK, fontSize: 13, fontWeight: '600' },
   filterTextSelected: { color: '#FFFFFF' },
   filterCount: { alignItems: 'center', backgroundColor: '#EEF1F4', borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 },
   filterCountSelected: { backgroundColor: '#FFC107' },
@@ -464,7 +463,7 @@ const styles = StyleSheet.create({
   detailsHeading: { color: MUTED, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, marginBottom: 8, marginTop: 14, textTransform: 'uppercase' },
   itemRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginBottom: 10 },
   itemThumb: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 8, borderWidth: 1, height: 42, justifyContent: 'center', overflow: 'hidden', width: 42 },
-  itemName: { color: DARK, fontSize: 13 },
+  itemName: { color: DARK, fontSize: 13, fontWeight: '600' },
   itemMeta: { color: MUTED, fontSize: 11, marginTop: 2 },
   itemTotal: { color: DARK, fontSize: 13, fontWeight: '700' },
 
@@ -475,13 +474,13 @@ const styles = StyleSheet.create({
   billBox: { backgroundColor: '#F6F8FA', borderRadius: 12, gap: 6, padding: 10 },
   billRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   billLabel: { color: MUTED, fontSize: 13 },
-  billValue: { color: DARK, flexShrink: 1, fontSize: 13, textAlign: 'right' },
+  billValue: { color: DARK, flexShrink: 1, fontSize: 13, fontWeight: '600', textAlign: 'right' },
   billBold: { color: DARK, fontSize: 14, fontWeight: '700' },
   billDivider: { backgroundColor: '#E2E6EA', height: 1, marginVertical: 2 },
 
   actions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   secondaryButton: { alignItems: 'center', borderColor: BORDER, borderRadius: 10, borderWidth: 1, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
-  secondaryButtonText: { color: DARK, fontSize: 13 },
+  secondaryButtonText: { color: DARK, fontSize: 13, fontWeight: '600' },
   reorderButton: { alignItems: 'center', backgroundColor: '#FFC107', borderRadius: 10, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
   reorderText: { color: DARK, fontSize: 13, fontWeight: '700' },
   buttonDisabled: { opacity: 0.45 },

@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
   box: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: YELLOW, borderRadius: 7, borderWidth: 1.5, flexDirection: 'row', height: 26, justifyContent: 'center' },
   boxLarge: { borderRadius: 10, height: 44 },
   addButton: { gap: 3, paddingHorizontal: 10 },
-  addText: { color: GREEN, fontSize: 11, fontWeight: '400', letterSpacing: 0.5 },
+  addText: { color: GREEN, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   textLarge: { fontSize: 16 },
   // Filled yellow once the product is in the cart; the five parts share the width, so it fits even narrow cards
   stepper: { backgroundColor: YELLOW, justifyContent: 'space-between', paddingHorizontal: 2 },

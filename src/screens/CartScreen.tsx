@@ -7,6 +7,7 @@ import { sellingPrice } from '../utils/pricing';
 import { CartItem } from '../types/catalog';
 import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD, deliveryFeeFor } from '../config/delivery';
 import { DeliveryPromiseLine } from '../components/DeliveryPromise';
+import { BackButton } from '../components/BackButton';
 import { FIRST_ORDER_COUPON, firstOrderDiscountFor } from '../config/coupons';
 import { useCoupon } from '../context/CouponContext';
 import { creditUsableFor, referralBonusFor } from '../config/referrals';
@@ -57,9 +58,7 @@ export function CartScreen({ cart, total, onChangeQuantity, onBack, onCheckout }
   return (
     <Animated.View style={[styles.page, screenStyle]}>
       <View style={styles.header}>
-        <Pressable onPress={onBack} style={styles.backButton} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={22} color="#1F2933" style={{ marginLeft: -2 }} />
-        </Pressable>
+        <BackButton onPress={onBack} />
         <View style={styles.headerText}>
           <Text style={styles.title}>Your cart</Text>
           {cart.length > 0 && <Text style={styles.subtitle}>{itemCount} {itemCount === 1 ? 'item' : 'items'}</Text>}
@@ -362,9 +361,8 @@ function EmptyCart({ onBrowse }: { onBrowse: () => void }) {
 const styles = StyleSheet.create({
   page: { backgroundColor: '#F6F8F7', flex: 1 },
   header: { alignItems: 'center', backgroundColor: '#FFFFFF', boxShadow: '0px 2px 10px rgba(23, 59, 43, 0.06)', flexDirection: 'row', gap: 12, paddingHorizontal: 12, paddingVertical: 12 },
-  backButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
   headerText: { flex: 1 },
-  title: { color: DARK_GREEN, fontSize: 21, lineHeight: 26 },
+  title: { color: DARK_GREEN, fontSize: 21, fontWeight: '700', lineHeight: 26 },
   subtitle: { color: MUTED, fontSize: 13 },
   list: { padding: 12, paddingBottom: 24 },
 
@@ -398,7 +396,7 @@ const styles = StyleSheet.create({
   couponRemove: { color: '#B3261E', fontSize: 13, fontWeight: '700' },
 
   savingsBanner: { alignItems: 'center', backgroundColor: '#E8F5EC', borderColor: '#BFE3CB', borderRadius: 14, borderStyle: 'dashed', borderWidth: 1, flexDirection: 'row', gap: 8, marginBottom: 12, paddingHorizontal: 14, paddingVertical: 10 },
-  savingsText: { color: DARK_GREEN, flex: 1, fontSize: 14 },
+  savingsText: { color: DARK_GREEN, flex: 1, fontSize: 14, fontWeight: '600' },
   savingsAmount: { color: GREEN, fontWeight: '700' },
 
   itemCard: { backgroundColor: '#FFFFFF', borderRadius: 18, boxShadow: '0px 4px 14px rgba(23, 59, 43, 0.08)', elevation: 3, flexDirection: 'row', gap: 12, marginBottom: 12, padding: 12 },
@@ -408,7 +406,7 @@ const styles = StyleSheet.create({
   discountText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700', letterSpacing: 0.3 },
   itemInfo: { flex: 1, justifyContent: 'space-between' },
   itemTopRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
-  itemName: { color: DARK_GREEN, flex: 1, fontSize: 15, lineHeight: 20 },
+  itemName: { color: DARK_GREEN, flex: 1, fontSize: 15, fontWeight: '600', lineHeight: 20 },
   removeButton: { alignItems: 'center', backgroundColor: '#FDECEA', borderRadius: 14, height: 28, justifyContent: 'center', width: 28 },
   itemUnit: { color: MUTED, fontSize: 12, marginTop: 2 },
   itemBottomRow: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
@@ -421,7 +419,7 @@ const styles = StyleSheet.create({
   billTitle: { color: DARK_GREEN, fontSize: 16, fontWeight: '700', marginBottom: 10 },
   billLine: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
   billLabel: { color: MUTED, fontSize: 14 },
-  billValue: { color: DARK_GREEN, fontSize: 14 },
+  billValue: { color: DARK_GREEN, fontSize: 14, fontWeight: '600' },
   billStrong: { color: DARK_GREEN, fontSize: 16, fontWeight: '700' },
   billStruck: { color: '#9AA5A0', fontWeight: '400', textDecorationLine: 'line-through' },
   billDivider: { borderColor: '#E3E8E5', borderStyle: 'dashed', borderTopWidth: 1, marginVertical: 8 },

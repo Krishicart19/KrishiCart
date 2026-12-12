@@ -1,11 +1,11 @@
 import React from 'react';
 import { Platform, Text as RNText, TextInput as RNTextInput } from 'react-native';
 
-// The app's typeface. Android ships no Times New Roman, so it falls back to the system serif there.
+// The app's typeface: each platform's own sans-serif (San Francisco on iOS, Roboto on Android)
 export const FONT_FAMILY = Platform.select({
-  web: '"Times New Roman", Times, serif',
-  ios: 'Times New Roman',
-  default: 'serif',
+  web: 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  ios: 'System',
+  default: 'sans-serif',
 });
 
 // Drop-in replacements for React Native's Text and TextInput that apply FONT_FAMILY; a style can still override it

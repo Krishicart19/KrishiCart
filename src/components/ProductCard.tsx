@@ -21,12 +21,13 @@ type ProductCardProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-// The "% OFF" badge fades between these two whitish-yellow shades and back, over and over.
+// The "% OFF" badge is a small blue cloth hanging over the picture's top edge, with a wavy hem. Its bright version fades
+// in over the dark one and back out, over and over.
 // One animation is shared by every badge, so they all change together and it costs the same for any number of cards.
-const BADGE_COLORS = ['#FFFBE6', '#FFE27A'];
+const CLOTH_DARK = require('../../assets/discount-cloth-dark.png');
+const CLOTH_BRIGHT = require('../../assets/discount-cloth-bright.png');
 const BADGE_FADE_MS = 600;
 const badgeFade = new Animated.Value(0);
-const badgeBackground = badgeFade.interpolate({ inputRange: [0, 1], outputRange: BADGE_COLORS });
 Animated.loop(
   Animated.sequence([
     Animated.timing(badgeFade, { toValue: 1, duration: BADGE_FADE_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
@@ -58,9 +59,12 @@ export function ProductCard({ product, quantity, onAdd, onChangeQuantity, onOpen
           </View>
         )}
         {hasDiscount && (
-          <Animated.View style={[styles.discountBadge, compact && styles.compactDiscountBadge, { backgroundColor: badgeBackground }]}>
-            <Text style={[styles.discountText, compact && styles.compactDiscountText]}>{product.discount}% OFF</Text>
-          </Animated.View>
+          <View style={[styles.discountBadge, compact && styles.compactDiscountBadge]}>
+            <Image source={CLOTH_DARK} style={styles.discountCloth} resizeMode="stretch" />
+            <Animated.Image source={CLOTH_BRIGHT} style={[styles.discountCloth, { opacity: badgeFade }]} resizeMode="stretch" />
+            <Text style={[styles.discountText, compact && styles.compactDiscountText]}>{product.discount}%</Text>
+            <Text style={[styles.discountOffText, compact && styles.compactDiscountOffText]}>OFF</Text>
+          </View>
         )}
       </View>
       <Text numberOfLines={2} style={[styles.name, compact && styles.compactName]}>{product.name}</Text>
@@ -72,6 +76,8 @@ export function ProductCard({ product, quantity, onAdd, onChangeQuantity, onOpen
       <View style={styles.priceRow}>
         <Text style={[styles.price, compact && styles.compactPrice]}>₹{discountedPrice}</Text>
         {hasDiscount && <Text style={styles.originalPrice}>₹{product.price}</Text>}
+        {/* Compact cards are too narrow for it */}
+        {hasDiscount && !compact && <Text style={styles.savings}>Save ₹{product.price - discountedPrice}</Text>}
       </View>
       {/* Full card width, so the « − qty + » bar has room once the product is in the cart */}
       <View style={styles.footer}>
@@ -131,17 +137,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   discountBadge: {
+    alignItems: 'center',
+    height: 44,
+    justifyContent: 'center',
+    left: 5,
+    // Keeps the text clear of the hem and the shadow at the bottom of the cloth picture
+    paddingBottom: 9,
     position: 'absolute',
-    top: 6,
-    left: 6,
-    borderColor: '#F2C94C',
-    borderRadius: 4,
-    borderWidth: 1,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+    top: 0,
+    width: 40,
   },
-  discountText: { color: '#C62828', fontSize: 8, fontWeight: '700' },
-  name: { color: '#173B2B', fontSize: 12, fontWeight: '400', height: 30, lineHeight: 15 },
+  discountCloth: { height: '100%', left: 0, position: 'absolute', top: 0, width: '100%' },
+  discountText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', lineHeight: 15 },
+  discountOffText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700', letterSpacing: 0.5, lineHeight: 11 },
+  name: { color: '#173B2B', fontSize: 12, fontWeight: '600', height: 30, lineHeight: 15 },
   unit: { color: '#738078', fontSize: 10, marginTop: 1 },
   ratingRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
   lowStock: { color: '#C62828', fontSize: 10, fontWeight: '700' },
@@ -149,12 +158,14 @@ const styles = StyleSheet.create({
   rating: { color: '#C67800', fontSize: 10, fontWeight: '400' },
   priceRow: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 3 },
   footer: { marginTop: 6 },
-  price: { color: '#173B2B', fontSize: 13, fontWeight: '400' },
+  price: { color: '#173B2B', fontSize: 13, fontWeight: '700' },
   originalPrice: { color: '#999', fontSize: 9, textDecorationLine: 'line-through' },
+  savings: { color: '#1B7F3A', fontSize: 10, fontWeight: '700' },
   // Compact variant: sized to match the 4-per-row category tiles
   compactCard: { borderRadius: 14, margin: 3, marginBottom: 6, padding: 3, width: '23%' },
-  compactDiscountBadge: { left: 3, paddingHorizontal: 3, paddingVertical: 1, top: 3 },
-  compactDiscountText: { fontSize: 7 },
+  compactDiscountBadge: { height: 33, left: 2, paddingBottom: 7, width: 30 },
+  compactDiscountText: { fontSize: 10, lineHeight: 11 },
+  compactDiscountOffText: { fontSize: 7, letterSpacing: 0, lineHeight: 8 },
   compactName: { fontSize: 10, height: 26, lineHeight: 13 },
   compactPrice: { fontSize: 12 },
 });

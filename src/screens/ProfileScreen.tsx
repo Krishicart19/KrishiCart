@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/Typography';
 import Constants from 'expo-constants';
+import { BackButton } from '../components/BackButton';
 import { Ionicons } from '@expo/vector-icons';
 
 import { api, Order, SavedAddress } from '../api';
@@ -68,9 +69,7 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
-        <Pressable onPress={onBack} style={styles.roundButton}>
-          <Ionicons name="chevron-back" size={22} color="#1F2933" style={{ marginLeft: -2 }} />
-        </Pressable>
+        <BackButton onPress={onBack} />
         <Text style={styles.title}>Profile</Text>
         <View style={{ width: 40 }} />
       </View>
@@ -274,8 +273,7 @@ const styles = StyleSheet.create({
   page: { backgroundColor: '#F6F8FA', flex: 1 },
   content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  roundButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
-  title: { color: DARK, fontSize: 21, fontWeight: '400' },
+  title: { color: DARK, fontSize: 21, fontWeight: '700' },
 
   hero: { alignItems: 'center', backgroundColor: DARK, borderRadius: 20, flexDirection: 'row', gap: 14, overflow: 'hidden', padding: 18 },
   // A soft gold circle peeking in from the corner
@@ -305,8 +303,8 @@ const styles = StyleSheet.create({
   rowLast: { borderBottomWidth: 0 },
   rowIcon: { alignItems: 'center', backgroundColor: '#EAF5EC', borderRadius: 10, height: 34, justifyContent: 'center', width: 34 },
   rowLabel: { color: MUTED, fontSize: 12 },
-  rowValue: { color: DARK, fontSize: 14, marginTop: 2 },
-  menuLabel: { color: DARK, fontSize: 14 },
+  rowValue: { color: DARK, fontSize: 14, fontWeight: '600', marginTop: 2 },
+  menuLabel: { color: DARK, fontSize: 14, fontWeight: '600' },
 
   addressRow: { borderBottomColor: '#F0F2F4', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   addressName: { color: DARK, fontSize: 13, fontWeight: '700' },
@@ -322,7 +320,7 @@ const styles = StyleSheet.create({
   errorText: { color: '#B3261E', flex: 1, fontSize: 13 },
   editActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
   cancelButton: { alignItems: 'center', borderColor: BORDER, borderRadius: 10, borderWidth: 1, flex: 1, justifyContent: 'center', paddingVertical: 12 },
-  cancelText: { color: DARK, fontSize: 14 },
+  cancelText: { color: DARK, fontSize: 14, fontWeight: '600' },
   saveButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 10, flex: 1, justifyContent: 'center', paddingVertical: 12 },
   saveText: { color: DARK, fontSize: 14, fontWeight: '700' },
 

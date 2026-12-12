@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
   label: {
     color: '#173B2B',
     fontSize: 14,
-    fontWeight: '400',
+    fontWeight: '700',
     marginBottom: 8,
   },
   input: {
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
   buttonText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '400',
+    fontWeight: '700',
   },
   switchRow: {
     flexDirection: 'row',
@@ -213,6 +213,6 @@ const styles = StyleSheet.create({
   switchLink: {
     color: '#173B2B',
     fontSize: 14,
-    fontWeight: '400',
+    fontWeight: '700',
   },
 });

@@ -15,6 +15,7 @@ const LOGO_YELLOW = '#FFE066';
 import type { FlatList as FlatListType, HostInstance, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BackButton } from './src/components/BackButton';
 import { ProductCard } from './src/components/ProductCard';
 import { sellingPrice } from './src/utils/pricing';
 import { isLowStock } from './src/utils/stock';
@@ -25,6 +26,8 @@ import { ImageCarousel } from './src/components/ImageCarousel';
 import { AdCarousel } from './src/components/AdCarousel';
 import { AdGrid } from './src/components/AdGrid';
 import { DealsCountdown } from './src/components/DealsCountdown';
+import { TrustStrip } from './src/components/TrustStrip';
+import { categoryTint } from './src/config/categoryColors';
 import { ProductRail } from './src/components/ProductRail';
 import { PromoTicker } from './src/components/PromoTicker';
 import { SplashIntro } from './src/components/SplashIntro';
@@ -644,9 +647,7 @@ function MainApp() {
       {authScreen ? (
         <View style={{ flex: 1 }}>
           <View style={styles.authHeader}>
-            <Pressable onPress={closeAuth} hitSlop={12} accessibilityLabel="Close sign in">
-              <Ionicons name="arrow-back" size={24} color="#173B2B" />
-            </Pressable>
+            <BackButton onPress={closeAuth} label="Close sign in" />
           </View>
           {authScreen === 'signin' ? (
             <SignInScreen onSwitchToSignUp={() => setAuthScreen('signup')} onForgotPassword={() => setAuthScreen('forgot')} />
@@ -950,7 +951,9 @@ function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
         </View>
 
         <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
-          <Ionicons name="person-outline" size={26} color="#173B2B" />
+          {/* Round head over pill-shaped shoulders, yellow with a black border */}
+          <View style={styles.profileIconHead} />
+          <View style={styles.profileIconBody} />
         </Pressable>
       </View>
 
@@ -974,19 +977,26 @@ function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
   );
 }
 
-function SearchBox({ searchText, onSearchChange, placeholder, compact, onFocus, onBlur, onSubmit }: { searchText: string; onSearchChange: (text: string) => void; placeholder?: string; compact?: boolean; onFocus?: () => void; onBlur?: () => void; onSubmit?: () => void; }) {
+// Line-style magnifying glass drawn from a ring and a rotated handle
+function SearchIcon() {
+  return (
+    <View style={styles.searchIcon}>
+      <View style={styles.searchIconLens} />
+      <View style={styles.searchIconHandle} />
+    </View>
+  );
+}
+
+function SearchBox({ searchText, onSearchChange, placeholder, compact, autoFocus, onFocus, onBlur, onSubmit }: { searchText: string; onSearchChange: (text: string) => void; placeholder?: string; compact?: boolean; autoFocus?: boolean; onFocus?: () => void; onBlur?: () => void; onSubmit?: () => void; }) {
   return (
     <View style={[styles.searchWrap, compact && styles.searchWrapCompact]}>
-      {/* Line-style magnifying glass drawn from a ring and a rotated handle */}
-      <View style={styles.searchIcon}>
-        <View style={styles.searchIconLens} />
-        <View style={styles.searchIconHandle} />
-      </View>
+      <SearchIcon />
       <TextInput
         value={searchText}
         onChangeText={onSearchChange}
         placeholder={placeholder}
         placeholderTextColor="#9AA5A0"
+        autoFocus={autoFocus}
         onFocus={onFocus}
         onBlur={onBlur}
         onSubmitEditing={onSubmit}
@@ -1015,7 +1025,7 @@ function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (categor
         <View key={`row-${rowIndex}`} style={styles.categoryGridRow}>
           {rowItems.map((item) => (
             <Pressable key={item.id} onPress={() => onPress(item)} style={styles.categoryCard}>
-              <View style={styles.categoryIconCircle}>
+              <View style={[styles.categoryIconCircle, categoryTint(item.parentId ?? item.id)]}>
                 {item.imageUrl
                   ? <Image source={{ uri: item.imageUrl }} style={styles.categoryImage} resizeMode="cover" />
                   : <Text style={styles.categoryEmoji}>{item.icon}</Text>}
@@ -1044,6 +1054,26 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
   const [searchFocused, setSearchFocused] = useState(false);
   const productsById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
   const recentProducts = useMemo(() => pickProducts(recentlyViewed, productsById), [recentlyViewed, productsById]);
+  // What a signed-in customer ordered before, newest first; cancelled orders don't count
+  const { user, token } = useAuth();
+  const [orderedIds, setOrderedIds] = useState<string[]>([]);
+  useEffect(() => {
+    setOrderedIds([]);
+    if (!user || !token) return;
+    let current = true;
+    api.getUserOrders(token, user.id)
+      .then((orders) => {
+        if (!current) return;
+        const ids = orders
+          .filter((order) => order.orderStatus !== 'cancelled')
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          .flatMap((order) => order.items.map((item) => item.productId));
+        setOrderedIds([...new Set(ids)].slice(0, 10));
+      })
+      .catch((error) => console.error('Failed to load past orders:', error));
+    return () => { current = false; };
+  }, [user?.id, token]);
+  const buyAgainProducts = useMemo(() => pickProducts(orderedIds, productsById), [orderedIds, productsById]);
   // Promotions managed in the admin dashboard; the built-in defaults show until (or if) they cannot be loaded
   const [promotions, setPromotions] = useState<HomePromotions>({
     tickerMessages: TICKER_MESSAGES,
@@ -1122,9 +1152,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
         {searchingProducts && matchingProducts.length > 0 && (
           <View style={styles.categorySection}>
             <View style={styles.searchResultHeader}>
-              <Pressable onPress={() => onSearchChange('')} style={styles.backButton}>
-                <BackArrow />
-              </Pressable>
+              <BackButton onPress={() => onSearchChange('')} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.sectionTitle, styles.headerTitle]}>Products</Text>
               </View>
@@ -1154,6 +1182,15 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
 
         {!searchingProducts && mode === 'home' && (
           <>
+            <ProductRail
+              title="Buy again"
+              subtitle="From your past orders"
+              products={buyAgainProducts}
+              cart={cart}
+              onAdd={onAddToCart}
+              onChangeQuantity={onChangeQuantity}
+              onOpen={onOpenProduct}
+            />
             <ProductRail
               title="Recently viewed"
               subtitle="Pick up where you left off"
@@ -1252,8 +1289,8 @@ function SubcategoriesScreen({ mainCategory, categories, onBack, onOpenCategory 
 
   return (
     <View style={styles.page}>
-      <View style={[styles.detailHeader, styles.subpageHeader]}>
-        <Pressable onPress={onBack} style={styles.backButton}><BackArrow /></Pressable>
+      <View style={[styles.pageTopBar, styles.categoryTopBar]}>
+        <BackButton onPress={onBack} />
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={[styles.sectionTitle, styles.headerTitle]}>{mainCategory?.name}</Text>
         </View>
@@ -1276,7 +1313,13 @@ const CategoryItemsScreen = memo(function CategoryItemsScreen(props: CategoryIte
   // A subcategory holds only a few products, so the search covers the whole main category (every subcategory in the
   // side column), and falls back to the whole store when nothing there matches. Switching category starts a fresh search
   const [query, setQuery] = useState('');
-  useEffect(() => setQuery(''), [props.selectedCategoryId]);
+  // The header shows only a search icon until it is tapped; the box then takes the category name's place
+  const [searchOpen, setSearchOpen] = useState(false);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery('');
+  };
+  useEffect(closeSearch, [props.selectedCategoryId]);
   const search = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return null;
@@ -1304,13 +1347,24 @@ const CategoryItemsScreen = memo(function CategoryItemsScreen(props: CategoryIte
 
   return (
     <View style={styles.page}>
-      <View style={[styles.detailHeader, styles.subpageHeader]}>
-        <Pressable onPress={props.onBack} style={styles.backButton}><BackArrow /></Pressable>
-        {/* Inside a subcategory the header names its main category; the side column shows which subcategory is open */}
-        <Text numberOfLines={2} style={styles.categoryItemsTitle}>{mainCategoryName}</Text>
-        <View style={styles.categoryItemsSearch}>
-          <SearchBox searchText={query} onSearchChange={setQuery} placeholder="Search products" compact />
-        </View>
+      <View style={[styles.pageTopBar, styles.categoryTopBar]}>
+        {searchOpen ? (
+          <>
+            <BackButton onPress={closeSearch} label="Close search" />
+            <View style={styles.categoryItemsSearch}>
+              <SearchBox searchText={query} onSearchChange={setQuery} placeholder="Search products" compact autoFocus />
+            </View>
+          </>
+        ) : (
+          <>
+            <BackButton onPress={props.onBack} />
+            {/* Inside a subcategory the header names its main category; the side column shows which subcategory is open */}
+            <Text numberOfLines={1} style={styles.categoryItemsTitle}>{mainCategoryName}</Text>
+            <Pressable onPress={() => setSearchOpen(true)} accessibilityRole="button" accessibilityLabel="Search products" style={({ pressed }) => [styles.categorySearchButton, pressed && { opacity: 0.5 }]}>
+              <View style={styles.categorySearchIcon}><SearchIcon /></View>
+            </Pressable>
+          </>
+        )}
       </View>
 
       <View style={styles.categoryItemsBody}>
@@ -1568,7 +1622,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
     return (
       <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.detailHeader}>
-          <Pressable onPress={onOrderComplete} style={styles.backButton}><BackArrow /></Pressable>
+          <BackButton onPress={onOrderComplete} />
           <Text style={styles.title}>Pay with UPI</Text>
           <View style={{ width: 36 }} />
         </View>
@@ -1647,7 +1701,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
     return (
       <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.detailHeader}>
-          <Pressable onPress={() => setPaymentStep('review')} style={styles.backButton}><BackArrow /></Pressable>
+          <BackButton onPress={() => setPaymentStep('review')} />
           <Text style={styles.title}>Delivery Address</Text>
           <View style={{ width: 36 }} />
         </View>
@@ -1764,7 +1818,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
     return (
       <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.detailHeader}>
-          <Pressable onPress={() => setPaymentStep('address')} style={styles.backButton}><BackArrow /></Pressable>
+          <BackButton onPress={() => setPaymentStep('address')} />
           <Text style={styles.title}>Payment Method</Text>
           <View style={{ width: 36 }} />
         </View>
@@ -1866,7 +1920,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
   return (
     <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}><BackArrow /></Pressable>
+        <BackButton onPress={onBack} />
         <Text style={styles.title}>Checkout</Text>
         <View style={{ width: 36 }} />
       </View>
@@ -1936,75 +1990,75 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
 
 const checkoutStyles = StyleSheet.create({
   section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 16, fontWeight: '400', color: '#173B2B', marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#173B2B', marginBottom: 12 },
   addressCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16 },
-  addressName: { fontSize: 16, fontWeight: '400', color: '#173B2B' },
+  addressName: { fontSize: 16, fontWeight: '700', color: '#173B2B' },
   addressText: { fontSize: 14, color: '#5F6F66', marginTop: 4 },
   orderItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 12, marginBottom: 8 },
   orderItemImage: { width: 48, height: 48, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E8EDF2', alignItems: 'center', justifyContent: 'center' },
-  orderItemName: { fontSize: 14, fontWeight: '400', color: '#173B2B' },
-  orderItemPrice: { fontSize: 15, fontWeight: '400', color: '#173B2B' },
+  orderItemName: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
+  orderItemPrice: { fontSize: 15, fontWeight: '700', color: '#173B2B' },
   paymentMethodCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#2E7D32' },
-  paymentMethodName: { fontSize: 15, fontWeight: '400', color: '#173B2B' },
+  paymentMethodName: { fontSize: 15, fontWeight: '700', color: '#173B2B' },
   totalSection: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, marginBottom: 24 },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  totalValue: { fontSize: 15, color: '#173B2B' },
-  grandTotalLabel: { fontSize: 18, fontWeight: '400', color: '#173B2B' },
-  grandTotal: { fontSize: 22, fontWeight: '400', color: '#173B2B' },
+  totalValue: { fontSize: 15, fontWeight: '600', color: '#173B2B' },
+  grandTotalLabel: { fontSize: 18, fontWeight: '700', color: '#173B2B' },
+  grandTotal: { fontSize: 22, fontWeight: '700', color: '#173B2B' },
   orderCard: { backgroundColor: '#E8F5E9', borderRadius: 12, padding: 16, marginBottom: 24 },
-  orderTitle: { fontSize: 18, fontWeight: '400', color: '#173B2B' },
+  orderTitle: { fontSize: 18, fontWeight: '700', color: '#173B2B' },
   paymentCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20 },
-  cardTitle: { fontSize: 18, fontWeight: '400', color: '#173B2B', marginBottom: 16 },
+  cardTitle: { fontSize: 18, fontWeight: '700', color: '#173B2B', marginBottom: 16 },
   upiDetails: { backgroundColor: '#F8F8F8', borderRadius: 12, padding: 16, marginBottom: 20 },
   upiRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
   upiLabel: { fontSize: 13, color: '#738078' },
-  upiValue: { fontSize: 14, fontWeight: '400', color: '#173B2B' },
-  upiAmount: { fontSize: 20, fontWeight: '400', color: '#173B2B' },
+  upiValue: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
+  upiAmount: { fontSize: 20, fontWeight: '700', color: '#173B2B' },
   upiButton: { backgroundColor: '#5F259F', borderRadius: 12, paddingVertical: 16, alignItems: 'center' },
-  upiButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '400' },
+  upiButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   paymentInfo: { backgroundColor: '#F8F8F8', borderRadius: 12, padding: 20, marginTop: 24, alignItems: 'center', width: '100%' },
   paymentLabel: { fontSize: 14, color: '#738078' },
-  paymentAmount: { fontSize: 32, fontWeight: '400', color: '#173B2B', marginTop: 8 },
+  paymentAmount: { fontSize: 32, fontWeight: '700', color: '#173B2B', marginTop: 8 },
   secondaryButton: { backgroundColor: '#FFFFFF', borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#E0E0E0', width: '100%' },
-  secondaryButtonText: { color: '#173B2B', fontSize: 15, fontWeight: '400' },
+  secondaryButtonText: { color: '#173B2B', fontSize: 15, fontWeight: '700' },
   // Payment options
   paymentOptionCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, marginBottom: 12, borderWidth: 2, borderColor: '#E0E0E0' },
   paymentOptionSelected: { borderColor: '#2E7D32', backgroundColor: '#F0FFF4' },
   paymentOptionIcon: { fontSize: 28 },
-  paymentOptionName: { fontSize: 16, fontWeight: '400', color: '#173B2B' },
+  paymentOptionName: { fontSize: 16, fontWeight: '700', color: '#173B2B' },
   checkCircle: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#2E7D32', alignItems: 'center', justifyContent: 'center' },
-  checkMark: { color: '#FFFFFF', fontSize: 14, fontWeight: '400' },
+  checkMark: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   // UPI Apps Grid
   upiAppsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 20 },
   upiAppCard: { width: '48%', backgroundColor: '#F8F8F8', borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 12 },
   upiAppIcon: { fontSize: 32, marginBottom: 8 },
-  upiAppName: { fontSize: 14, fontWeight: '400', color: '#173B2B' },
+  upiAppName: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
   // Divider
   divider: { flexDirection: 'row', alignItems: 'center', marginVertical: 16 },
   dividerLine: { flex: 1, height: 1, backgroundColor: '#E0E0E0' },
   dividerText: { paddingHorizontal: 16, color: '#738078', fontSize: 12, fontWeight: '400' },
   // Input styles
   inputGroup: { marginBottom: 16 },
-  inputLabel: { fontSize: 14, fontWeight: '400', color: '#173B2B', marginBottom: 8 },
+  inputLabel: { fontSize: 14, fontWeight: '600', color: '#173B2B', marginBottom: 8 },
   input: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, fontSize: 16, color: '#173B2B', borderWidth: 1, borderColor: '#E0E0E0' },
   // Saved address styles
   savedAddressCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E8F5E9', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#2E7D32' },
-  savedAddressName: { fontSize: 16, fontWeight: '400', color: '#173B2B', marginBottom: 4 },
+  savedAddressName: { fontSize: 16, fontWeight: '700', color: '#173B2B', marginBottom: 4 },
   savedAddressText: { fontSize: 13, color: '#5F6F66', marginTop: 2 },
   useButtonSmall: { backgroundColor: '#2E7D32', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-  useButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '400' },
+  useButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   addressTag: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 8 },
-  addressTagText: { color: '#2E7D32', fontSize: 10, fontWeight: '400' },
+  addressTagText: { color: '#2E7D32', fontSize: 10, fontWeight: '700' },
   // Manual payment styles
   upiIdBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F8FF', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 2, borderColor: '#2E7D32', borderStyle: 'dashed' },
-  upiIdText: { flex: 1, fontSize: 18, fontWeight: '400', color: '#173B2B', textAlign: 'center' },
+  upiIdText: { flex: 1, fontSize: 18, fontWeight: '700', color: '#173B2B', textAlign: 'center' },
   copyButton: { backgroundColor: '#2E7D32', borderRadius: 8, paddingHorizontal: 16, paddingVertical: 8 },
-  copyButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '400' },
+  copyButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   amountBox: { backgroundColor: '#E8F5E9', borderRadius: 12, padding: 20, alignItems: 'center', marginBottom: 20 },
   amountLabel: { fontSize: 14, color: '#738078', marginBottom: 4 },
-  amountValue: { fontSize: 36, fontWeight: '400', color: '#173B2B' },
+  amountValue: { fontSize: 36, fontWeight: '700', color: '#173B2B' },
   instructionsBox: { backgroundColor: '#FFF9E6', borderRadius: 12, padding: 16, marginBottom: 20 },
-  instructionsTitle: { fontSize: 14, fontWeight: '400', color: '#173B2B', marginBottom: 8 },
+  instructionsTitle: { fontSize: 14, fontWeight: '700', color: '#173B2B', marginBottom: 8 },
   instructionStep: { fontSize: 13, color: '#5F6F66', marginBottom: 4, paddingLeft: 4 },
 });
 
@@ -2101,22 +2155,22 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
     onProductsChanged();
   };
 
-  // The price and add bar sits outside the scroll view, so it stays pinned to the bottom while the details scroll
+  // The top bar and the price and add bar sit outside the scroll view, so both stay pinned while the details scroll between them
   return (
     <View style={styles.detailScreen}>
-      <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 20 }}>
-        <View style={[styles.detailHeader, styles.subpageHeader]}>
-          <Pressable onPress={onBack} style={styles.backButton}><BackArrow /></Pressable>
-          <Text style={[styles.title, { flex: 1, marginLeft: 12 }]}>Product details</Text>
-          <Pressable
-            onPress={() => shareProduct(product)}
-            accessibilityLabel="Share product"
-            style={({ pressed }) => [styles.backButton, pressed && { transform: [{ scale: 0.9 }] }]}
-          >
-            <Ionicons name="share-social-outline" size={20} color="#173B2B" />
-          </Pressable>
-        </View>
+      <View style={styles.pageTopBar}>
+        <BackButton onPress={onBack} />
+        <Text style={[styles.title, { flex: 1, marginLeft: 12 }]}>Product details</Text>
+        <Pressable
+          onPress={() => shareProduct(product)}
+          accessibilityLabel="Share product"
+          style={({ pressed }) => [styles.roundButton, pressed && { transform: [{ scale: 0.9 }] }]}
+        >
+          <Ionicons name="share-social-outline" size={20} color="#173B2B" />
+        </Pressable>
+      </View>
 
+      <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 20, paddingTop: 14 }}>
         {loading ? (
           <Skeleton height={280} radius={16} style={styles.detailImageSkeleton} />
         ) : (
@@ -2144,6 +2198,7 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
           </Text>
           {isLowStock(product) && <Text style={styles.detailLowStock}>Hurry, only {product.stock} left in stock</Text>}
           <DeliveryPromiseLine style={styles.detailDeliveryPromise} />
+          <TrustStrip />
 
           {variantEntries.map(([groupName, options]) => (
             <View key={groupName} style={styles.variantSection}>
@@ -2215,11 +2270,6 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
       </View>
     </View>
   );
-}
-
-// Bold chevron inside the white backButton circle
-function BackArrow() {
-  return <Ionicons name="chevron-back" size={22} color="#1F2933" style={styles.backArrow} />;
 }
 
 // Every tab has a rounded background behind its icon and label: pale with an outline icon when idle, soft gold with a
@@ -2349,11 +2399,11 @@ const styles = StyleSheet.create({
   statusBarHeader: { backgroundColor: HEADER_YELLOW, left: 0, position: 'absolute', right: 0, top: 0 },
   headerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   // Same lettering as the opening logo animation (dark green "Krishi", green "Cart") on the white header.
-  // A yellow rounded box behind the name; its left edge lines up with the search bar, and the vertical padding makes it 34 tall, centred beside the 48 cart button
-  // "Cart" is a little smaller than "Krishi"; baseline alignment keeps both words sitting on the same line
-  brandBox: { alignItems: 'baseline', backgroundColor: LOGO_YELLOW, borderRadius: 9, flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 7 },
-  brandText: { color: '#173B2B', fontSize: 16, fontWeight: '800', letterSpacing: 0.4, lineHeight: 20 },
-  brandAccent: { color: '#1B7F3A', fontSize: 12, marginLeft: 2 },
+  // A yellow rounded box behind the name; its left edge lines up with the search bar, and it is 42 tall, centred beside the 48 profile button.
+  // 23 is about the largest size that stays clear of the centred emblem on a 360-wide phone
+  brandBox: { alignItems: 'baseline', backgroundColor: LOGO_YELLOW, borderRadius: 9, flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 6 },
+  brandText: { color: '#173B2B', fontSize: 23, fontWeight: '800', letterSpacing: 0.4, lineHeight: 30 },
+  brandAccent: { color: '#1B7F3A', marginLeft: 1 },
   // First-order offer on Home: pale gold card with a dashed edge, the code in a dark pill
   offerStrip: { alignItems: 'center', backgroundColor: '#FFF8DC', borderColor: '#F2C94C', borderRadius: 14, borderStyle: 'dashed', borderWidth: 1.5, flexDirection: 'row', gap: 10, marginBottom: 16, marginTop: 4, paddingHorizontal: 12, paddingVertical: 10 },
   offerIcon: { alignItems: 'center', backgroundColor: '#FFE58A', borderRadius: 12, height: 38, justifyContent: 'center', width: 38 },
@@ -2364,32 +2414,34 @@ const styles = StyleSheet.create({
   headerEmblemSlot: { alignItems: 'center', bottom: 0, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
   // o ! o in a row, centred on each other
   jagannathMark: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  // All white, as asked; it only shows against something darker than the white top bar. Each "o": a plain thick ring
-  jagannathEye: { borderColor: '#FFFFFF', borderRadius: 10, borderWidth: 3.5, height: 20, width: 20 },
-  // The "!": a line with a dot under it, as tall as the eyes
-  jagannathTilak: { alignItems: 'center', height: 20, justifyContent: 'space-between' },
-  jagannathTilakLine: { backgroundColor: '#FFFFFF', borderRadius: 2, height: 13, width: 4 },
-  jagannathTilakDot: { backgroundColor: '#FFFFFF', borderRadius: 2, height: 4, width: 4 },
+  // Black eyes and a red tilak, on the yellow header. Each "o": a plain thick ring
+  jagannathEye: { borderColor: '#000000', borderRadius: 8.5, borderWidth: 3.5, height: 17, width: 17 },
+  // The "!": a line with a dot under it, standing taller than the eyes
+  jagannathTilak: { alignItems: 'center', height: 26, justifyContent: 'space-between' },
+  jagannathTilakLine: { backgroundColor: '#D32F2F', borderRadius: 2.5, height: 18, width: 5 },
+  jagannathTilakDot: { backgroundColor: '#D32F2F', borderRadius: 2.5, height: 5, width: 5 },
   categoryHeading: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   greeting: { color: '#738078', fontSize: 13 },
-  title: { color: '#173B2B', fontSize: 21, fontWeight: '400', lineHeight: 28 },
+  title: { color: '#173B2B', fontSize: 21, fontWeight: '700', lineHeight: 28 },
   categoryIntro: { color: '#8ca796', fontSize: 15, lineHeight: 22, marginBottom: 20, marginTop: 22 },
   // No extra bottom padding: the bottom bar takes its own space, and each section already ends with its own bottom margin
   categorySections: { paddingTop: 12 },
   categorySection: { marginBottom: 22 },
   categorySectionTitle: { fontSize: 14, fontWeight: '700', lineHeight: 18, marginBottom: 8 },
   productGridWrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12 },
-  sectionTitle: { color: '#1D2B27', fontSize: 22, fontWeight: '400', marginBottom: 14 },
+  sectionTitle: { color: '#1D2B27', fontSize: 22, fontWeight: '700', marginBottom: 14 },
   categoryGridRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', rowGap: 12 },
   categoryCard: { alignItems: 'center', justifyContent: 'flex-start', margin: 3, width: '23%' },
   categoryIconCircle: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#F0F6FC', borderColor: '#E2E5EA', borderRadius: 18, borderWidth: 1, justifyContent: 'center', overflow: 'hidden', width: '100%' },
   categoryImage: { height: '100%', width: '100%' },
   categoryEmoji: { fontSize: 40 },
-  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 10, fontWeight: '400', lineHeight: 13, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
+  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 10, fontWeight: '600', lineHeight: 13, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
   unit: { color: '#738078', fontSize: 11, marginTop: 3 },
-  // 48 square, the tallest thing in the logo row
-  profileButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 14, boxShadow: '0px 3px 10px rgba(23, 59, 43, 0.16)', elevation: 4, height: 48, justifyContent: 'center', width: 48 },
-  profileButtonPressed: { transform: [{ scale: 0.94 }] },
+  // 48 square, the tallest thing in the logo row; flat white
+  profileButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 14, height: 48, justifyContent: 'center', width: 48 },
+  profileIconHead: { backgroundColor: HEADER_YELLOW, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 14, width: 14 },
+  profileIconBody: { backgroundColor: HEADER_YELLOW, borderColor: '#000000', borderRadius: 7, borderTopLeftRadius: 9, borderTopRightRadius: 9, borderWidth: 2, height: 13, marginTop: 2, width: 26 },
+  profileButtonPressed: { opacity: 0.5 },
   // Floats above the page
   addedBar: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 14, bottom: 16, boxShadow: '0px 8px 20px rgba(23, 59, 43, 0.35)', elevation: 10, flexDirection: 'row', gap: 10, left: 14, paddingHorizontal: 12, paddingVertical: 10, position: 'absolute', right: 14 },
   addedBarAboveProductBar: { bottom: 104 },
@@ -2419,7 +2471,7 @@ const styles = StyleSheet.create({
   locationIconSlot: { alignItems: 'center', height: 18, justifyContent: 'center', width: 18 },
   locationPin: { alignItems: 'center', borderBottomRightRadius: 0, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 13, justifyContent: 'center', transform: [{ rotate: '45deg' }], width: 13 },
   locationPinDot: { backgroundColor: '#000000', borderRadius: 2, height: 4, width: 4 },
-  locationPinCode: { color: '#173B2B', fontSize: 14, fontWeight: '400', lineHeight: 18, marginLeft: 10 },
+  locationPinCode: { color: '#173B2B', fontSize: 14, fontWeight: '700', lineHeight: 18, marginLeft: 10 },
   // Thin upright line between the PIN code and the delivery promise
   locationDivider: { backgroundColor: 'rgba(23, 59, 43, 0.35)', height: 14, marginHorizontal: 10, width: 1 },
   searchIcon: { height: 18, width: 18 },
@@ -2428,13 +2480,16 @@ const styles = StyleSheet.create({
   // The search bar draws its own border, so the browser's focus outline is turned off on web
   searchInput: { color: '#173B2B', flex: 1, fontSize: 14, paddingLeft: 10, paddingRight: 8, paddingVertical: 12, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null) },
   searchClear: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  // Shorter version for page headers, sized to sit beside the 40px back button
-  searchWrapCompact: { borderRadius: 20, height: 40 },
-  searchInputCompact: { fontSize: 13, paddingVertical: 0 },
+  // Rounder version for page headers, sized to sit beside the back button
+  searchWrapCompact: { borderRadius: 23, height: 46 },
+  searchInputCompact: { fontSize: 16, paddingVertical: 0 },
   searchScopeNote: { color: '#738078', fontSize: 12, lineHeight: 16, marginBottom: 10 },
-  // Category page header: back button, small category name, then search filling the rest of the row
-  categoryItemsTitle: { color: '#1D2B27', fontSize: 14, fontWeight: '400', lineHeight: 18, marginLeft: 10, maxWidth: '30%' },
-  categoryItemsSearch: { flex: 1, marginLeft: 10 },
+  // Category page header: back button, category name on one line, search icon (or the open search box in place of both)
+  categoryItemsTitle: { color: '#1D2B27', flex: 1, fontSize: 21, fontWeight: '700', lineHeight: 28, marginLeft: 4 },
+  // As tall as the open search box, so the page does not jump when it opens
+  categorySearchButton: { alignItems: 'center', height: 46, justifyContent: 'center', width: 46 },
+  categorySearchIcon: { transform: [{ scale: 1.35 }] },
+  categoryItemsSearch: { flex: 1, marginLeft: 4 },
   searchClearText: { color: '#999999', fontSize: 20, fontWeight: '400' },
   searchResultHeader: { alignItems: 'center', flexDirection: 'row', gap: 12, marginBottom: 8 },
   productList: { paddingBottom: 140, paddingTop: 12 },
@@ -2468,34 +2523,31 @@ const styles = StyleSheet.create({
   authHeader: { paddingHorizontal: 16, paddingTop: 8 },
   mutedText: { color: '#738078', fontSize: 14, marginTop: 6 },
   checkoutButton: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 12, paddingVertical: 14 },
-  checkoutText: { color: '#FFFFFF', fontSize: 15, fontWeight: '400' },
+  checkoutText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   detailHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  subpageHeader: { marginTop: 12 },
   // All-white circle; only the soft drop shadow sets it apart from the white page
-  backButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
-  // The chevron glyph sits right of its box centre; nudge it left so it looks centred in the circle
-  backArrow: { marginLeft: -2 },
+  roundButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
   // Same size and spacing as the picture box it stands in for
   detailImageSkeleton: { marginBottom: 18 },
   detailImage: { alignItems: 'center', borderRadius: 16, height: 280, justifyContent: 'center', marginBottom: 18, borderWidth: 1, borderColor: '#E8EDF2', overflow: 'hidden', backgroundColor: '#FFFFFF' },
   detailProductImage: { width: '80%', height: '80%' },
   noImageText: { fontSize: 16, color: '#999' },
   detailContent: { paddingHorizontal: 18, marginTop: 16 },
-  detailName: { color: '#173B2B', fontSize: 24, fontWeight: '400' },
-  detailRating: { color: '#D9961A', fontSize: 14, fontWeight: '400', marginTop: 8 },
+  detailName: { color: '#173B2B', fontSize: 24, fontWeight: '700' },
+  detailRating: { color: '#D9961A', fontSize: 14, fontWeight: '600', marginTop: 8 },
   detailLowStock: { color: '#C62828', fontSize: 13, fontWeight: '700', marginTop: 6 },
   description: { color: '#5F6F66', fontSize: 15, lineHeight: 24, marginTop: 12 },
   similarSection: { borderTopColor: '#EEF1F4', borderTopWidth: 1, marginTop: 20, paddingTop: 16 },
   // Chips under the Home search bar while it is focused and empty
   recentSearches: { marginTop: 10 },
   recentSearchesHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  recentSearchesTitle: { color: '#1D2B27', fontSize: 13 },
+  recentSearchesTitle: { color: '#1D2B27', fontSize: 13, fontWeight: '700' },
   recentSearchesClear: { color: '#173B2B', fontSize: 12, fontWeight: '700' },
   recentSearchChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   recentSearchChip: { alignItems: 'center', backgroundColor: '#F6F8FA', borderColor: '#E2E5EA', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 6 },
   recentSearchChipText: { color: '#173B2B', fontSize: 12 },
   detailFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 22 },
-  detailPrice: { color: '#173B2B', fontSize: 28, fontWeight: '400' },
+  detailPrice: { color: '#173B2B', fontSize: 28, fontWeight: '700' },
   detailAddButton: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
   infoCardText: { color: '#33453E', fontSize: 14, lineHeight: 22 },
   // Raised bar with rounded top corners and a soft upward shadow
@@ -2512,15 +2564,19 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
   originalPrice: { color: '#999', fontSize: 16, textDecorationLine: 'line-through' },
   discountBadgeSmall: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 },
-  discountTextSmall: { color: '#2E7D32', fontSize: 12, fontWeight: '400' },
+  discountTextSmall: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
   gstText: { color: '#738078', fontSize: 11 },
   variantSection: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E8E8E8' },
-  variantSectionTitle: { color: '#173B2B', fontSize: 15, fontWeight: '400', marginBottom: 10 },
+  variantSectionTitle: { color: '#173B2B', fontSize: 15, fontWeight: '700', marginBottom: 10 },
   variantOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   variantOption: { borderWidth: 1, borderColor: '#D0D0D0', borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#FFFFFF', minWidth: 50, alignItems: 'center' },
   variantOptionSelected: { borderColor: '#173B2B', borderWidth: 2, backgroundColor: '#F0F8F0' },
-  variantOptionText: { color: '#333', fontSize: 13, fontWeight: '400' },
+  variantOptionText: { color: '#333', fontSize: 13, fontWeight: '600' },
   variantOptionTextSelected: { color: '#173B2B', fontWeight: '400' },
+  // Top bar of the product and category pages; its shadow falls on the content, which slides underneath it
+  pageTopBar: { alignItems: 'center', backgroundColor: '#FFFFFF', boxShadow: '0px 3px 12px rgba(23, 59, 43, 0.16)', elevation: 6, flexDirection: 'row', paddingHorizontal: SCREEN_GUTTER, paddingVertical: 10, zIndex: 1 },
+  // Category pages pad the whole page, so the bar cancels that to reach both edges. 60 tall at least, like the product page's
+  categoryTopBar: { marginHorizontal: -SCREEN_GUTTER, minHeight: 60, paddingVertical: 7 },
   detailScreen: { backgroundColor: '#FFFFFF', flex: 1 },
   // Pinned below the product page's scroll view, full width
   // Soft green strip under the rating with when the product will arrive
@@ -2528,10 +2584,10 @@ const styles = StyleSheet.create({
   detailFooterFixed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E8E8E8', boxShadow: '0px -4px 12px rgba(23, 59, 43, 0.08)', elevation: 8, paddingHorizontal: 16, paddingVertical: 12, paddingBottom: 20 },
   footerLeft: { flex: 1 },
   footerPriceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footerPrice: { color: '#173B2B', fontSize: 20, fontWeight: '400' },
+  footerPrice: { color: '#173B2B', fontSize: 20, fontWeight: '700' },
   footerOriginalPrice: { color: '#999', fontSize: 14, textDecorationLine: 'line-through' },
   footerDiscountBadge: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  footerDiscountText: { color: '#2E7D32', fontSize: 11, fontWeight: '400' },
+  footerDiscountText: { color: '#2E7D32', fontSize: 11, fontWeight: '700' },
   selectedSummary: { color: '#555', fontSize: 12, marginBottom: 4 },
   // Fixed width so the stepper has room to stretch beside the price
   detailAddControl: { width: 190 },

@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
   section: { marginBottom: 18 },
   header: { alignItems: 'center', flexDirection: 'row', marginBottom: 10 },
   headerText: { flex: 1 },
-  title: { color: '#1D2B27', fontSize: 19, fontWeight: '400' },
+  title: { color: '#1D2B27', fontSize: 19, fontWeight: '700' },
   subtitle: { color: '#738078', fontSize: 12, marginTop: 2 },
   // Side padding lets the first and last cards' shadows show instead of being clipped
   row: { gap: 10, paddingHorizontal: 2, paddingVertical: 4 },
