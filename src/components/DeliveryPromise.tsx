@@ -24,7 +24,7 @@ export function DeliveryPromiseInline() {
   return (
     <View style={styles.inline}>
       <MaterialCommunityIcons name="truck-fast-outline" size={15} color={DARK_GREEN} />
-      <Text style={styles.inlineText}>Delivery {arrival === 'tomorrow' ? 'tomorrow' : `by ${arrival}`}</Text>
+      <Text numberOfLines={1} style={styles.inlineText}>Delivery {arrival === 'tomorrow' ? 'tomorrow' : `by ${arrival}`}</Text>
     </View>
   );
 }
@@ -44,8 +44,9 @@ export function DeliveryPromiseLine({ style }: { style?: object }) {
 }
 
 const styles = StyleSheet.create({
-  inline: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  inlineText: { color: DARK_GREEN, fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  // Gives way to the language button beside it when the row is full
+  inline: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 4, marginRight: 8 },
+  inlineText: { color: DARK_GREEN, flexShrink: 1, fontSize: 13, fontWeight: '700', lineHeight: 18 },
   line: { alignItems: 'center', flexDirection: 'row', gap: 8 },
   lineText: { color: DARK_GREEN, flex: 1, fontSize: 13, lineHeight: 18 },
   lineStrong: { color: GREEN, fontWeight: '700' },

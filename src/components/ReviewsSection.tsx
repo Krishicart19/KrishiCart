@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
   reviewHeader: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   reviewMeta: { color: MUTED, fontSize: 12 },
   verified: { alignItems: 'center', flexDirection: 'row', gap: 4, marginTop: 4 },
-  verifiedText: { color: '#1B7F3A', fontSize: 11 },
+  verifiedText: { color: '#1B7F3A', fontSize: 12 },
   reviewComment: { color: '#3E4C45', fontSize: 14, lineHeight: 20, marginTop: 6 },
   stars: { flexDirection: 'row', gap: 1 },
   showAll: { color: '#1B7F3A', fontSize: 14, fontWeight: '700', marginTop: 8 },

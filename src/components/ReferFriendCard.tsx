@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
   strong: { color: GREEN, fontWeight: '700' },
   gift: { alignItems: 'center', backgroundColor: '#FFE58A', borderRadius: 26, height: 52, justifyContent: 'center', width: 52 },
   codeBox: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E8D48A', borderRadius: 12, borderStyle: 'dashed', borderWidth: 1.5, flexDirection: 'row', justifyContent: 'space-between', marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
-  codeLabel: { color: MUTED, fontSize: 11 },
+  codeLabel: { color: MUTED, fontSize: 12 },
   code: { color: DARK, fontSize: 20, fontWeight: '700', letterSpacing: 2 },
   copy: { alignItems: 'center', flexDirection: 'row', gap: 4 },
   copyText: { color: GREEN, fontSize: 13, fontWeight: '700' },
@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
   stats: { backgroundColor: '#FFFFFF', borderRadius: 12, flexDirection: 'row', marginTop: 14, paddingVertical: 10 },
   stat: { alignItems: 'center', flex: 1 },
   statValue: { color: DARK, fontSize: 16, fontWeight: '700' },
-  statLabel: { color: MUTED, fontSize: 11, marginTop: 2 },
+  statLabel: { color: MUTED, fontSize: 12, marginTop: 2 },
   statDivider: { backgroundColor: '#EEF0EF', width: 1 },
-  footnote: { color: MUTED, fontSize: 11, lineHeight: 15, marginTop: 10 },
+  footnote: { color: MUTED, fontSize: 12, lineHeight: 15, marginTop: 10 },
 });

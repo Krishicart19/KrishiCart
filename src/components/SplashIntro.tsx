@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { FONT_FAMILY } from './Typography';
+import { useLanguage } from '../i18n/LanguageContext';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
@@ -21,6 +22,7 @@ const useNativeDriver = Platform.OS !== 'web';
 // with a ring and sparks (the cart turning yellow on green), the name rises into view word by word, the tagline and
 // a loading bar appear, then the logo zooms gently as the intro fades out and calls onDone.
 export function SplashIntro({ onDone }: { onDone: () => void }) {
+  const { t } = useLanguage();
   const drive = useRef(new Animated.Value(0)).current;
   const tilt = useRef(new Animated.Value(0)).current;
   const badge = useRef(new Animated.Value(0)).current;
@@ -158,7 +160,7 @@ export function SplashIntro({ onDone }: { onDone: () => void }) {
             transform: [{ translateY: taglineIn.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
           }]}
         >
-          Farm & building supplies, delivered
+          {t('Farm & building supplies, delivered')}
         </Animated.Text>
 
         <Animated.View style={[styles.progressTrack, { opacity: taglineIn }]}>

@@ -41,6 +41,6 @@ export function DealsCountdown() {
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', backgroundColor: '#FFC107', borderRadius: 10, flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 6 },
-  label: { color: 'rgba(23, 59, 43, 0.75)', fontSize: 11, fontWeight: '400' },
+  label: { color: 'rgba(23, 59, 43, 0.75)', fontSize: 12, fontWeight: '400' },
   time: { color: '#173B2B', fontSize: 13, fontVariant: ['tabular-nums'], fontWeight: '700' },
 });

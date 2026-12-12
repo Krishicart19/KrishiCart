@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
   circleLarge: { height: 160, opacity: 0.25, right: -40, top: -50, width: 160 },
   circleSmall: { bottom: -30, height: 90, opacity: 0.18, right: 70, width: 90 },
   badge: { alignSelf: 'flex-start', borderRadius: 6, marginBottom: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  badgeText: { color: '#173B2B', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  badgeText: { color: '#173B2B', fontSize: 12, fontWeight: '800', letterSpacing: 1 },
   title: { color: '#FFFFFF', fontSize: 26, fontWeight: '800' },
   subtitle: { color: '#EEF3F0', fontSize: 13, marginTop: 4 },
 });

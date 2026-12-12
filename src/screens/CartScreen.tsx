@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
   progressTrack: { backgroundColor: '#F0F2F1', borderRadius: 4, height: 8, marginTop: 12, overflow: 'hidden' },
   progressFill: { backgroundColor: GOLD, borderRadius: 4, height: '100%' },
   progressFillUnlocked: { backgroundColor: GREEN },
-  deliveryHint: { color: MUTED, fontSize: 11, marginTop: 6 },
+  deliveryHint: { color: MUTED, fontSize: 12, marginTop: 6 },
   deliveryDivider: { borderColor: '#E3E8E5', borderStyle: 'dashed', borderTopWidth: 1, marginVertical: 10 },
 
   // Coupon ticket: dashed gold edge, turning green once applied
@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   itemImage: { alignItems: 'center', backgroundColor: '#F0F6FC', borderRadius: 14, height: 84, justifyContent: 'center', overflow: 'hidden', width: 84 },
   image: { height: '88%', width: '88%' },
   discountBadge: { backgroundColor: GREEN, borderBottomRightRadius: 10, left: 0, paddingHorizontal: 6, paddingVertical: 2, position: 'absolute', top: 0 },
-  discountText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700', letterSpacing: 0.3 },
+  discountText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.3 },
   itemInfo: { flex: 1, justifyContent: 'space-between' },
   itemTopRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
   itemName: { color: DARK_GREEN, flex: 1, fontSize: 15, fontWeight: '600', lineHeight: 20 },
@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
   priceRow: { alignItems: 'baseline', flexDirection: 'row', gap: 6 },
   itemPrice: { color: DARK_GREEN, fontSize: 17, fontWeight: '700' },
   itemMrp: { color: '#9AA5A0', fontSize: 12, textDecorationLine: 'line-through' },
-  lineTotal: { color: MUTED, fontSize: 11, marginTop: 2 },
+  lineTotal: { color: MUTED, fontSize: 12, marginTop: 2 },
 
   billCard: { backgroundColor: '#FFFFFF', borderRadius: 18, boxShadow: '0px 4px 14px rgba(23, 59, 43, 0.08)', elevation: 3, marginTop: 4, padding: 16 },
   billTitle: { color: DARK_GREEN, fontSize: 16, fontWeight: '700', marginBottom: 10 },

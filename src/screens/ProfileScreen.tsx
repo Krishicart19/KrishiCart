@@ -4,6 +4,8 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { Text, TextInput } from '../components/Typography';
 import Constants from 'expo-constants';
 import { BackButton } from '../components/BackButton';
+import { translateNow } from '../i18n/LanguageContext';
+import { callShop, chatWithShop, hasShopPhone } from '../config/support';
 import { Ionicons } from '@expo/vector-icons';
 
 import { api, Order, SavedAddress } from '../api';
@@ -46,12 +48,12 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
 
   const handleSignOut = useCallback(async () => {
     if (Platform.OS === 'web') {
-      if (window.confirm('Are you sure you want to sign out?')) await signOut();
+      if (window.confirm(translateNow('Are you sure you want to sign out?'))) await signOut();
       return;
     }
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: () => signOut() },
+    Alert.alert(translateNow('Sign Out'), translateNow('Are you sure you want to sign out?'), [
+      { text: translateNow('Cancel'), style: 'cancel' },
+      { text: translateNow('Sign Out'), style: 'destructive', onPress: () => signOut() },
     ]);
   }, [signOut]);
 
@@ -134,6 +136,13 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
         <MenuRow icon="receipt-outline" label="My orders" hint={activeOrders > 0 ? `${activeOrders} in progress` : undefined} onPress={onOpenOrders} />
         <MenuRow icon="cash-outline" label="Payment options" hint="UPI · Cash on Delivery" last />
       </Section>
+
+      {hasShopPhone && (
+        <Section title="Help">
+          <MenuRow icon="logo-whatsapp" label="Chat on WhatsApp" onPress={() => chatWithShop()} />
+          <MenuRow icon="call-outline" label="Call us" onPress={callShop} last />
+        </Section>
+      )}
 
       <Section title="About">
         <MenuRow icon="shield-checkmark-outline" label="Genuine products" hint="Sourced from trusted brands" />
@@ -283,14 +292,14 @@ const styles = StyleSheet.create({
   heroName: { color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
   heroDetail: { color: 'rgba(255, 255, 255, 0.8)', fontSize: 13, marginTop: 2 },
   memberPill: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: YELLOW, borderRadius: 999, flexDirection: 'row', gap: 4, marginTop: 8, paddingHorizontal: 9, paddingVertical: 3 },
-  memberText: { color: DARK, fontSize: 11, fontWeight: '700' },
+  memberText: { color: DARK, fontSize: 12, fontWeight: '700' },
 
   statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   // Yellow tiles with green text; the highlighted one gets a green outline
   stat: { alignItems: 'center', backgroundColor: YELLOW, borderColor: YELLOW, borderRadius: 14, borderWidth: 2, flex: 1, paddingHorizontal: 6, paddingVertical: 12 },
   statHighlight: { borderColor: GREEN },
   statValue: { color: GREEN, fontSize: 18, fontWeight: '700' },
-  statLabel: { color: DARK, fontSize: 11, marginTop: 2 },
+  statLabel: { color: DARK, fontSize: 12, marginTop: 2 },
 
   section: { marginTop: 20 },
   sectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 4 },

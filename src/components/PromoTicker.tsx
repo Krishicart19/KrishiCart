@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
+import { useLanguage } from '../i18n/LanguageContext';
 
 type PromoTickerProps = {
   messages: string[];
@@ -13,7 +14,8 @@ export function PromoTicker({ messages }: PromoTickerProps) {
   const translateX = useRef(new Animated.Value(0)).current;
   const [containerWidth, setContainerWidth] = useState(0);
   const [textWidth, setTextWidth] = useState(0);
-  const text = messages.join('     •     ');
+  const { t } = useLanguage();
+  const text = messages.map(t).join('     •     ');
 
   useEffect(() => {
     if (!containerWidth || !textWidth) return;

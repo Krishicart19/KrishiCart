@@ -1,6 +1,6 @@
 ﻿import { StatusBar } from 'expo-status-bar';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { FONT_FAMILY, Text, TextInput } from './src/components/Typography';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -16,6 +16,9 @@ import type { FlatList as FlatListType, HostInstance, NativeScrollEvent, NativeS
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackButton } from './src/components/BackButton';
+import { AskShop } from './src/components/AskShop';
+import { LanguageProvider, showMessage, translateNow, useLanguage } from './src/i18n/LanguageContext';
+import { searchable } from './src/i18n/translate';
 import { ProductCard } from './src/components/ProductCard';
 import { sellingPrice } from './src/utils/pricing';
 import { isLowStock } from './src/utils/stock';
@@ -931,6 +934,23 @@ function FirstOrderOfferStrip() {
   );
 }
 
+// Switches between English and Kannada; names the other language, in its own script, so anyone can find it
+function LanguageButton() {
+  const { language, setLanguage } = useLanguage();
+  const next = language === 'en' ? 'kn' : 'en';
+  return (
+    <Pressable
+      onPress={() => setLanguage(next)}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={next === 'kn' ? 'Change language to Kannada' : 'Change language to English'}
+      style={({ pressed }) => [styles.languageButton, pressed && { opacity: 0.6 }]}
+    >
+      <Text style={styles.languageText}>{next === 'kn' ? 'ಕನ್ನಡ' : 'Eng'}</Text>
+    </Pressable>
+  );
+}
+
 // Logo, profile button and delivery PIN code: the part of the header that scrolls away on Home
 function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
   const { user } = useAuth();
@@ -972,6 +992,7 @@ function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
           </>
         ) : null}
         <DeliveryPromiseInline />
+        <LanguageButton />
       </View>
     </>
   );
@@ -987,6 +1008,21 @@ function SearchIcon() {
   );
 }
 
+const SEARCH_HINTS = ['Search cement', 'Search seeds', 'Search pump', 'Search paint', 'Search pipe', 'Search LED'];
+const SEARCH_HINT_MS = 2500;
+
+// The search box on Home and Categories, whose hint keeps changing to another thing to search for while it is empty
+function HintedSearchBox(props: Omit<React.ComponentProps<typeof SearchBox>, 'placeholder'>) {
+  const [hint, setHint] = useState(0);
+  const empty = props.searchText.length === 0;
+  useEffect(() => {
+    if (!empty) return;
+    const timer = setInterval(() => setHint((current) => (current + 1) % SEARCH_HINTS.length), SEARCH_HINT_MS);
+    return () => clearInterval(timer);
+  }, [empty]);
+  return <SearchBox {...props} placeholder={SEARCH_HINTS[hint]} />;
+}
+
 function SearchBox({ searchText, onSearchChange, placeholder, compact, autoFocus, onFocus, onBlur, onSubmit }: { searchText: string; onSearchChange: (text: string) => void; placeholder?: string; compact?: boolean; autoFocus?: boolean; onFocus?: () => void; onBlur?: () => void; onSubmit?: () => void; }) {
   return (
     <View style={[styles.searchWrap, compact && styles.searchWrapCompact]}>
@@ -995,7 +1031,7 @@ function SearchBox({ searchText, onSearchChange, placeholder, compact, autoFocus
         value={searchText}
         onChangeText={onSearchChange}
         placeholder={placeholder}
-        placeholderTextColor="#9AA5A0"
+        placeholderTextColor="#6B7771"
         autoFocus={autoFocus}
         onFocus={onFocus}
         onBlur={onBlur}
@@ -1108,12 +1144,12 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
   const matchingProducts = searchingProducts
     ? products.filter((product) => {
         const searchWords = searchText.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
-        const productText = (product.name + ' ' + product.description).toLowerCase();
+        const productText = (searchable(product.name) + ' ' + product.description).toLowerCase();
         return searchWords.every((word) => productText.includes(word));
       })
     : [];
 
-  const nameMatches = (category: Category) => searchText.trim().length === 0 || category.name.toLowerCase().includes(searchText.trim().toLowerCase());
+  const nameMatches = (category: Category) => searchText.trim().length === 0 || searchable(category.name).toLowerCase().includes(searchText.trim().toLowerCase());
 
   // Main categories from database (exclude 'all' category)
   const mainCategories = categories.filter((category) => category.id !== 'all' && !category.parentId);
@@ -1246,7 +1282,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
             <BrandBar onOpenProfile={onOpenProfile} />
           </Animated.View>
           <View style={styles.floatingHeaderSearch} onLayout={(event) => setSearchHeight(event.nativeEvent.layout.height)}>
-            <SearchBox
+            <HintedSearchBox
               searchText={searchText}
               onSearchChange={onSearchChange}
               onFocus={() => setSearchFocused(true)}
@@ -1328,7 +1364,7 @@ const CategoryItemsScreen = memo(function CategoryItemsScreen(props: CategoryIte
     // Every typed word must appear in the product's name, description or category name
     const matches = (product: Product) => {
       const category = categoryById.get(product.categoryId);
-      const haystack = [product.name, product.description, category?.name].join(' ').toLowerCase();
+      const haystack = [searchable(product.name), product.description, searchable(category?.name ?? '')].join(' ').toLowerCase();
       return words.every((word) => haystack.includes(word));
     };
 
@@ -1472,15 +1508,15 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
 
   const handleProceedToPayment = () => {
     if (!deliveryName.trim() || !deliveryMobile.trim() || !deliveryAddress.trim() || !deliveryPinCode.trim()) {
-      Alert.alert('Missing Details', 'Please fill in all delivery details');
+      showMessage('Missing Details', 'Please fill in all delivery details');
       return;
     }
     if (deliveryMobile.length < 10) {
-      Alert.alert('Invalid Mobile', 'Please enter a valid 10-digit mobile number');
+      showMessage('Invalid Mobile', 'Please enter a valid 10-digit mobile number');
       return;
     }
     if (deliveryPinCode.length < 6) {
-      Alert.alert('Invalid PIN Code', 'Please enter a valid 6-digit PIN code');
+      showMessage('Invalid PIN Code', 'Please enter a valid 6-digit PIN code');
       return;
     }
     setPaymentStep('selectPayment');
@@ -1488,7 +1524,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
 
   const handlePlaceOrder = async () => {
     if (!user || !token) {
-      Alert.alert('Error', 'Please sign in to place an order');
+      showMessage('Error', 'Please sign in to place an order');
       return;
     }
 
@@ -1525,7 +1561,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
         setPaymentStep('payment');
       }
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to create order');
+      showMessage('Error', err instanceof Error ? err.message : 'Failed to create order');
       setPaymentStep('selectPayment');
       // The server may have refused the coupon or changed the credit (e.g. an order was placed elsewhere); check again
       if (couponDiscount > 0 || referralBonus > 0 || creditUsed > 0) coupon.refresh();
@@ -1570,15 +1606,11 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
           markSubmitted();
           setPaymentStep('submitted');
         } else {
-          Alert.alert(
-            'UPI App Not Found',
-            'Please install a UPI app (Google Pay, PhonePe, Paytm, etc.) to complete the payment.',
-            [{ text: 'OK' }]
-          );
+          showMessage('UPI App Not Found', 'Please install a UPI app (Google Pay, PhonePe, Paytm, etc.) to complete the payment.');
         }
       }
     } catch (err) {
-      Alert.alert('Error', 'Failed to open UPI app');
+      showMessage('Error', 'Failed to open UPI app');
     }
   };
 
@@ -1644,7 +1676,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
             <Pressable
               onPress={async () => {
                 await Clipboard.setStringAsync(payment.upiId);
-                Alert.alert('Copied!', 'UPI ID copied to clipboard');
+                showMessage('Copied!', 'UPI ID copied to clipboard');
               }}
               style={checkoutStyles.copyButton}
             >
@@ -2048,7 +2080,7 @@ const checkoutStyles = StyleSheet.create({
   useButtonSmall: { backgroundColor: '#2E7D32', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   useButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   addressTag: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 8 },
-  addressTagText: { color: '#2E7D32', fontSize: 10, fontWeight: '700' },
+  addressTagText: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
   // Manual payment styles
   upiIdBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F8FF', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 2, borderColor: '#2E7D32', borderStyle: 'dashed' },
   upiIdText: { flex: 1, fontSize: 18, fontWeight: '700', color: '#173B2B', textAlign: 'center' },
@@ -2085,8 +2117,7 @@ async function shareProduct(product: Product) {
     await Share.share({ message, title: product.name });
   } catch {
     await Clipboard.setStringAsync(message);
-    if (Platform.OS === 'web') window.alert('Product details copied. Paste them anywhere to share.');
-    else Alert.alert('Copied', 'Product details copied. Paste them anywhere to share.');
+    showMessage('Copied', 'Product details copied. Paste them anywhere to share.');
   }
 }
 
@@ -2199,6 +2230,7 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
           {isLowStock(product) && <Text style={styles.detailLowStock}>Hurry, only {product.stock} left in stock</Text>}
           <DeliveryPromiseLine style={styles.detailDeliveryPromise} />
           <TrustStrip />
+          <AskShop productName={product.name} />
 
           {variantEntries.map(([groupName, options]) => (
             <View key={groupName} style={styles.variantSection}>
@@ -2360,6 +2392,7 @@ export default function App() {
   const hideIntro = useCallback(() => setShowIntro(false), []);
 
   return (
+    <LanguageProvider>
     <SafeAreaProvider>
       {/* On wide web screens the app stays phone-width and centred; on phones the frame is simply full screen */}
       <View style={styles.webBackdrop}>
@@ -2375,6 +2408,7 @@ export default function App() {
         </View>
       </View>
     </SafeAreaProvider>
+    </LanguageProvider>
   );
 }
 
@@ -2408,9 +2442,9 @@ const styles = StyleSheet.create({
   offerStrip: { alignItems: 'center', backgroundColor: '#FFF8DC', borderColor: '#F2C94C', borderRadius: 14, borderStyle: 'dashed', borderWidth: 1.5, flexDirection: 'row', gap: 10, marginBottom: 16, marginTop: 4, paddingHorizontal: 12, paddingVertical: 10 },
   offerIcon: { alignItems: 'center', backgroundColor: '#FFE58A', borderRadius: 12, height: 38, justifyContent: 'center', width: 38 },
   offerTitle: { color: '#173B2B', fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  offerSubtitle: { color: '#738078', fontSize: 11, lineHeight: 15, marginTop: 1 },
+  offerSubtitle: { color: '#5F6F66', fontSize: 12, lineHeight: 17, marginTop: 1 },
   offerCode: { backgroundColor: '#173B2B', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
-  offerCodeText: { color: '#FFC107', fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
+  offerCodeText: { color: '#FFC107', fontSize: 12, fontWeight: '700', letterSpacing: 0.6 },
   headerEmblemSlot: { alignItems: 'center', bottom: 0, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
   // o ! o in a row, centred on each other
   jagannathMark: { alignItems: 'center', flexDirection: 'row', gap: 4 },
@@ -2435,8 +2469,8 @@ const styles = StyleSheet.create({
   categoryIconCircle: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#F0F6FC', borderColor: '#E2E5EA', borderRadius: 18, borderWidth: 1, justifyContent: 'center', overflow: 'hidden', width: '100%' },
   categoryImage: { height: '100%', width: '100%' },
   categoryEmoji: { fontSize: 40 },
-  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 10, fontWeight: '600', lineHeight: 13, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
-  unit: { color: '#738078', fontSize: 11, marginTop: 3 },
+  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
+  unit: { color: '#5F6F66', fontSize: 13, marginTop: 3 },
   // 48 square, the tallest thing in the logo row; flat white
   profileButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 14, height: 48, justifyContent: 'center', width: 48 },
   profileIconHead: { backgroundColor: HEADER_YELLOW, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 14, width: 14 },
@@ -2456,7 +2490,7 @@ const styles = StyleSheet.create({
   cartBarPressed: { transform: [{ scale: 0.98 }] },
   cartBarIcon: { alignItems: 'center', height: 34, justifyContent: 'center', width: 34 },
   cartBarAction: { color: '#173B2B', fontSize: 14, fontWeight: '700', lineHeight: 17 },
-  cartBarItems: { color: '#173B2B', fontSize: 11, lineHeight: 14 },
+  cartBarItems: { color: '#173B2B', fontSize: 12, lineHeight: 16 },
   // Lets the end of the page scroll clear of the cart bar
   clearOfCartBar: { paddingBottom: 158 },
   // The same for the floating tab strip on its own
@@ -2467,7 +2501,10 @@ const styles = StyleSheet.create({
   // Mirrors the search box's left border + padding and icon slot, so the pin sits above the magnifier and the PIN lines up with typed text
   // No indent, so the pin lines up with the logo above and the search bar's edge below.
   // The 48 cart button leaves 7 below the 34 logo box, so 3 more matches the 10 gap below the pin (2 + 8 to the search bar)
-  locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 3 },
+  // Straight below the profile button: the same white and the same width
+  languageButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 10, height: 30, justifyContent: 'center', marginLeft: 'auto', width: 48 },
+  languageText: { color: '#173B2B', fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 5 },
   locationIconSlot: { alignItems: 'center', height: 18, justifyContent: 'center', width: 18 },
   locationPin: { alignItems: 'center', borderBottomRightRadius: 0, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 13, justifyContent: 'center', transform: [{ rotate: '45deg' }], width: 13 },
   locationPinDot: { backgroundColor: '#000000', borderRadius: 2, height: 4, width: 4 },
@@ -2507,7 +2544,7 @@ const styles = StyleSheet.create({
   sidebarItemEmpty: { opacity: 0.5 },
   sidebarHighlight: { backgroundColor: '#FFFFFF', borderBottomLeftRadius: 18, borderTopLeftRadius: 18, boxShadow: '-3px 2px 10px rgba(23, 59, 43, 0.08)', left: 6, position: 'absolute', right: 0 },
   sidebarHighlightBar: { backgroundColor: '#FFC107', borderRadius: 2, bottom: 0, position: 'absolute', right: 0, top: 0, width: 4 },
-  sidebarText: { color: '#5C6B63', fontSize: 11, lineHeight: 14, marginTop: 6, textAlign: 'center' },
+  sidebarText: { color: '#5C6B63', fontSize: 12, lineHeight: 16, marginTop: 6, textAlign: 'center' },
   sidebarTextActive: { color: '#173B2B', fontWeight: '400' },
   sidebarProductList: { paddingLeft: 6 },
   sidebarProductRow: { justifyContent: 'space-between' },
@@ -2565,7 +2602,7 @@ const styles = StyleSheet.create({
   originalPrice: { color: '#999', fontSize: 16, textDecorationLine: 'line-through' },
   discountBadgeSmall: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 },
   discountTextSmall: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
-  gstText: { color: '#738078', fontSize: 11 },
+  gstText: { color: '#5F6F66', fontSize: 12 },
   variantSection: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E8E8E8' },
   variantSectionTitle: { color: '#173B2B', fontSize: 15, fontWeight: '700', marginBottom: 10 },
   variantOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -2587,7 +2624,7 @@ const styles = StyleSheet.create({
   footerPrice: { color: '#173B2B', fontSize: 20, fontWeight: '700' },
   footerOriginalPrice: { color: '#999', fontSize: 14, textDecorationLine: 'line-through' },
   footerDiscountBadge: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  footerDiscountText: { color: '#2E7D32', fontSize: 11, fontWeight: '700' },
+  footerDiscountText: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
   selectedSummary: { color: '#555', fontSize: 12, marginBottom: 4 },
   // Fixed width so the stepper has room to stretch beside the price
   detailAddControl: { width: 190 },

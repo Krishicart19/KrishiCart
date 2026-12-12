@@ -27,6 +27,6 @@ const styles = StyleSheet.create({
   tile: { alignItems: 'center', borderRadius: 14, flexDirection: 'row', height: 76, overflow: 'hidden', paddingHorizontal: 12, width: '48.5%' },
   text: { flex: 1 },
   title: { fontSize: 13, fontWeight: '800', lineHeight: 16 },
-  subtitle: { fontSize: 11, fontWeight: '600', marginTop: 3, opacity: 0.8 },
+  subtitle: { fontSize: 12, fontWeight: '600', marginTop: 3, opacity: 0.8 },
   emoji: { fontSize: 30, marginLeft: 6 },
 });
