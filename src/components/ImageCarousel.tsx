@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { View, Image, ScrollView, Pressable, StyleSheet, Dimensions, NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { ProductImage } from '../types/catalog';
 
 type ImageCarouselProps = {
@@ -12,7 +13,7 @@ const IMAGE_WIDTH = Math.min(SCREEN_WIDTH - 36, 400);
 
 export function ImageCarousel({ images, mainImageUrl }: ImageCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
 
   const allImages: string[] = [];
 
@@ -112,7 +113,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: '#E8EDF2',
     overflow: 'hidden',
   },
   mainImage: {
@@ -127,7 +128,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: '#E8EDF2',
     overflow: 'hidden',
     alignSelf: 'center',
   },
@@ -140,8 +141,10 @@ const styles = StyleSheet.create({
     height: 280,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E8EDF2',
     alignSelf: 'center',
   },
   noImage: {

@@ -2,6 +2,8 @@ export type Category = {
   id: string;
   name: string;
   icon: string;
+  imageUrl?: string | null;
+  parentId?: string | null;
 };
 
 export type ProductImage = {
@@ -26,6 +28,10 @@ export type Product = {
   imageUrl?: string;
   images?: ProductImage[];
   variants?: string;
+  // Units in stock as entered in the dashboard; 0 also means "not tracked", which is how every product starts
+  stock?: number;
+  // Number of customer reviews; when above 0, `rating` is their average
+  reviewCount?: number;
 };
 
 export type CartItem = Product & {

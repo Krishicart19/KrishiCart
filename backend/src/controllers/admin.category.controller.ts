@@ -28,14 +28,14 @@ export const AdminCategoryController = {
 
   async create(req: Request, res: Response): Promise<void> {
     try {
-      const { id, name, icon } = req.body;
+      const { id, name, icon, parentId } = req.body;
 
       if (!id || !name) {
         res.status(400).json({ error: 'ID and name are required' });
         return;
       }
 
-      const category = await AdminCategoryService.create({ id, name, icon });
+      const category = await AdminCategoryService.create({ id, name, icon, parentId: parentId || null });
       res.status(201).json(category);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to create category';
@@ -45,9 +45,9 @@ export const AdminCategoryController = {
 
   async update(req: Request, res: Response): Promise<void> {
     try {
-      const { name, icon } = req.body;
+      const { name, icon, parentId } = req.body;
 
-      const category = await AdminCategoryService.update(req.params.id, { name, icon });
+      const category = await AdminCategoryService.update(req.params.id, { name, icon, parentId });
 
       if (!category) {
         res.status(404).json({ error: 'Category not found' });

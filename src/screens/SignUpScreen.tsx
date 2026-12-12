@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { View, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { Text, TextInput } from '../components/Typography';
 import { useAuth } from '../context/AuthContext';
 
 type Props = {
@@ -15,6 +16,7 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [address, setAddress] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -30,8 +32,8 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
       return;
     }
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters');
       return;
     }
 
@@ -56,6 +58,7 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
         password,
         pinCode: pinCode.trim(),
         address: address.trim(),
+        referralCode: referralCode.trim() || undefined,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign up failed');
@@ -131,7 +134,7 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
                 style={styles.input}
                 value={password}
                 onChangeText={setPassword}
-                placeholder="Min 6 characters"
+                placeholder="Min 8 characters"
                 placeholderTextColor="#999"
                 secureTextEntry
               />
@@ -177,6 +180,21 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
             />
           </View>
 
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Referral code (optional)</Text>
+            <TextInput
+              style={styles.input}
+              value={referralCode}
+              onChangeText={(text) => setReferralCode(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+              placeholder="Got a code from a friend? e.g. KC7XQ2MP"
+              placeholderTextColor="#999"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={12}
+            />
+            <Text style={styles.referralHint}>A friend's code gets you ₹20 extra off your first order</Text>
+          </View>
+
           <Pressable
             style={[styles.button, loading && styles.buttonDisabled]}
             onPress={handleSignUp}
@@ -204,7 +222,7 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8F5F0',
+    backgroundColor: '#FFFFFF',
   },
   scrollContent: {
     flexGrow: 1,
@@ -218,19 +236,19 @@ const styles = StyleSheet.create({
   brandBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#283933',
+    backgroundColor: '#FFD60A',
     borderRadius: 16,
     paddingHorizontal: 20,
     paddingVertical: 12,
     marginBottom: 16,
   },
   brandText: {
-    color: '#F7F3E7',
+    color: '#1B7F3A',
     fontSize: 28,
     fontWeight: '800',
   },
   brandAccent: {
-    color: '#d38525',
+    color: '#1B7F3A',
     marginLeft: 4,
   },
   subtitle: {
@@ -260,10 +278,15 @@ const styles = StyleSheet.create({
   halfWidth: {
     flex: 1,
   },
+  referralHint: {
+    color: '#1B7F3A',
+    fontSize: 12,
+    marginTop: 6,
+  },
   label: {
     color: '#173B2B',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '400',
     marginBottom: 8,
   },
   input: {
@@ -292,7 +315,7 @@ const styles = StyleSheet.create({
   buttonText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '400',
   },
   switchRow: {
     flexDirection: 'row',
@@ -307,6 +330,6 @@ const styles = StyleSheet.create({
   switchLink: {
     color: '#173B2B',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '400',
   },
 });

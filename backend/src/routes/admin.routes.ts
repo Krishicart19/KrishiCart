@@ -6,7 +6,10 @@ import { AdminProductController } from '../controllers/admin.product.controller'
 import { AdminCategoryController } from '../controllers/admin.category.controller';
 import { AdminUploadController } from '../controllers/admin.upload.controller';
 import { AdminOrderController } from '../controllers/order.controller';
+import { AdminPromotionController } from '../controllers/promotion.controller';
+import { AdminReviewController } from '../controllers/review.controller';
 import { adminAuthMiddleware, ownerOnlyMiddleware } from '../middleware/admin.middleware';
+import { adminLoginLimiter } from '../middleware/rateLimit.middleware';
 
 const router = Router();
 
@@ -41,15 +44,16 @@ const upload = multer({
   },
 });
 
-// Public routes
-router.post('/auth/login', AdminAuthController.login);
-router.post('/auth/signup', AdminAuthController.signup);
+// Public routes. There is no self sign-up: new admins are added by the owner through /auth/create
+router.post('/auth/login', adminLoginLimiter, AdminAuthController.login);
 
 // Protected routes
 router.use(adminAuthMiddleware);
 
 // Auth
 router.get('/auth/profile', AdminAuthController.getProfile);
+router.post('/auth/logout', AdminAuthController.logout);
+router.get('/auth/admins', ownerOnlyMiddleware, AdminAuthController.listAdmins);
 router.post('/auth/create', ownerOnlyMiddleware, AdminAuthController.createAdmin);
 
 // Dashboard
@@ -97,10 +101,20 @@ router.delete('/categories/:id', AdminCategoryController.delete);
 // Category Images
 router.post('/upload/category-image', upload.single('image'), AdminUploadController.uploadCategoryImage);
 
+// Promotions (running note, sliding ads, ad grid tiles)
+router.get('/promotions', AdminPromotionController.getAll);
+router.post('/promotions', AdminPromotionController.create);
+router.put('/promotions/:id', AdminPromotionController.update);
+router.delete('/promotions/:id', AdminPromotionController.delete);
+router.post('/upload/promotion-image', upload.single('image'), AdminUploadController.uploadPromotionImage);
+
 // Orders
 router.get('/orders', AdminOrderController.getAll);
 router.get('/orders/stats', AdminOrderController.getStats);
 router.put('/orders/:id/verify', AdminOrderController.verifyPayment);
 router.put('/orders/:id/status', AdminOrderController.updateStatus);
+
+// Reviews (moderation)
+router.delete('/reviews/:id', AdminReviewController.remove);
 
 export default router;

@@ -2,12 +2,14 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { Login } from './pages/Login';
-import { Signup } from './pages/Signup';
 import { Dashboard } from './pages/Dashboard';
 import { Products } from './pages/Products';
 import { ProductForm } from './pages/ProductForm';
 import { Categories } from './pages/Categories';
 import { CategoryForm } from './pages/CategoryForm';
+import { Promotions } from './pages/Promotions';
+import { Orders } from './pages/Orders';
+import { Admins } from './pages/Admins';
 
 function App() {
   return (
@@ -15,7 +17,6 @@ function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
           <Route path="/" element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="products" element={<Products />} />
@@ -24,6 +25,9 @@ function App() {
             <Route path="categories" element={<Categories />} />
             <Route path="categories/new" element={<CategoryForm />} />
             <Route path="categories/:id/edit" element={<CategoryForm />} />
+            <Route path="orders" element={<Orders />} />
+            <Route path="promotions" element={<Promotions />} />
+            <Route path="admins" element={<Admins />} />
           </Route>
         </Routes>
       </BrowserRouter>

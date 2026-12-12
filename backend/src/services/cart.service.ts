@@ -1,7 +1,18 @@
 import { AppDataSource } from '../config/database';
 import { CartItem } from '../entities/CartItem';
+import { MAX_QUANTITY_PER_ITEM } from './order.service';
 
 const cartRepository = () => AppDataSource.getRepository(CartItem);
+
+// A request the customer can fix (shown to them as-is), as opposed to a server failure
+export class CartValidationError extends Error {}
+
+const assertQuantity = (quantity: unknown, allowZero: boolean): void => {
+  const min = allowZero ? 0 : 1;
+  if (!Number.isInteger(quantity) || (quantity as number) < min || (quantity as number) > MAX_QUANTITY_PER_ITEM) {
+    throw new CartValidationError(`Quantity must be a whole number from ${min} to ${MAX_QUANTITY_PER_ITEM}`);
+  }
+};
 
 export const CartService = {
   async getCart(userId: string): Promise<CartItem[]> {
@@ -13,11 +24,16 @@ export const CartService = {
   },
 
   async addItem(userId: string, productId: string, quantity: number = 1): Promise<CartItem> {
+    if (typeof productId !== 'string' || !productId) {
+      throw new CartValidationError('A product is required');
+    }
+    assertQuantity(quantity, false);
+
     const repo = cartRepository();
     const existing = await repo.findOne({ where: { userId, productId } });
 
     if (existing) {
-      existing.quantity += quantity;
+      existing.quantity = Math.min(existing.quantity + quantity, MAX_QUANTITY_PER_ITEM);
       return repo.save(existing);
     }
 
@@ -26,6 +42,9 @@ export const CartService = {
   },
 
   async updateQuantity(userId: string, productId: string, quantity: number): Promise<CartItem | null> {
+    // 0 removes the item
+    assertQuantity(quantity, true);
+
     const repo = cartRepository();
     const item = await repo.findOne({ where: { userId, productId } });
 

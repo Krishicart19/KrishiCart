@@ -3,7 +3,8 @@ import { OrderItem } from './OrderItem';
 
 export type PaymentMethod = 'UPI' | 'COD';
 export type PaymentStatus = 'pending' | 'submitted' | 'verified' | 'failed';
-export type OrderStatus = 'placed' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
+export const ORDER_STATUSES = ['placed', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 @Entity('orders')
 export class Order {
@@ -27,6 +28,24 @@ export class Order {
 
   @Column('decimal', { name: 'total_amount', precision: 10, scale: 2 })
   totalAmount: number;
+
+  // The coupon used, if any, and the amount it took off (already deducted from totalAmount)
+  @Column({ name: 'coupon_code', type: 'varchar', length: 30, nullable: true })
+  couponCode: string | null;
+
+  @Column('decimal', { name: 'coupon_discount', precision: 10, scale: 2, default: 0 })
+  couponDiscount: number;
+
+  // Extra money off a referred customer's first order, and Krishi credit spent on this order (both already deducted from
+  // totalAmount); credit goes back to the customer once if the order is cancelled
+  @Column('decimal', { name: 'referral_bonus', precision: 10, scale: 2, default: 0 })
+  referralBonus: number;
+
+  @Column('decimal', { name: 'credit_used', precision: 10, scale: 2, default: 0 })
+  creditUsed: number;
+
+  @Column({ name: 'credit_refunded', type: 'boolean', default: false })
+  creditRefunded: boolean;
 
   @Column({ name: 'payment_method', length: 20, default: 'UPI' })
   paymentMethod: PaymentMethod;

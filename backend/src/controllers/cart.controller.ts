@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { CartService } from '../services/cart.service';
+import { CartService, CartValidationError } from '../services/cart.service';
 
 export const CartController = {
   async getCart(req: Request, res: Response): Promise<void> {
@@ -20,6 +20,10 @@ export const CartController = {
       const item = await CartService.addItem(userId, productId, quantity);
       res.status(201).json(item);
     } catch (error) {
+      if (error instanceof CartValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
       console.error('Error adding to cart:', error);
       res.status(500).json({ error: 'Failed to add item to cart' });
     }
@@ -36,6 +40,10 @@ export const CartController = {
       }
       res.json(item || { message: 'Item removed from cart' });
     } catch (error) {
+      if (error instanceof CartValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
       console.error('Error updating cart:', error);
       res.status(500).json({ error: 'Failed to update cart' });
     }

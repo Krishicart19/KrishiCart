@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeftIcon, PhotoIcon, XMarkIcon, PlusIcon } from '@heroicons/react/24/outline';
-import { adminApi } from '../api/adminApi';
+import { adminApi, sellingPrice } from '../api/adminApi';
 import type { Category, ProductImage } from '../api/adminApi';
 
 type VariantGroup = {
@@ -17,7 +17,7 @@ export function ProductForm() {
   const additionalFileInputRef = useRef<HTMLInputElement>(null);
 
   const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +49,6 @@ export function ProductForm() {
     adminApi.getCategories().then(setCategories);
 
     if (isEdit && id) {
-      setLoading(true);
       adminApi.getProduct(id)
         .then((product) => {
           setFormData({
@@ -453,6 +452,11 @@ export function ProductForm() {
               max="100"
               placeholder="0-100"
             />
+            {formData.price && Number(formData.discount) > 0 && (
+              <p className="text-xs text-green-700 mt-1">
+                Customers pay ₹{sellingPrice({ price: Number(formData.price), discount: Number(formData.discount) })} (Price minus {formData.discount}%)
+              </p>
+            )}
           </div>
 
           <div>

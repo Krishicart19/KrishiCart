@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { View, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { Text, TextInput } from '../components/Typography';
 import { useAuth } from '../context/AuthContext';
 
 type Props = {
   onSwitchToSignUp: () => void;
+  onForgotPassword: () => void;
 };
 
-export function SignInScreen({ onSwitchToSignUp }: Props) {
+export function SignInScreen({ onSwitchToSignUp, onForgotPassword }: Props) {
   const { signIn } = useAuth();
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
@@ -79,6 +81,9 @@ export function SignInScreen({ onSwitchToSignUp }: Props) {
               placeholderTextColor="#999"
               secureTextEntry
             />
+            <Pressable onPress={onForgotPassword} hitSlop={8} style={styles.forgotRow}>
+              <Text style={styles.forgotLink}>Forgot password?</Text>
+            </Pressable>
           </View>
 
           <Pressable
@@ -108,7 +113,7 @@ export function SignInScreen({ onSwitchToSignUp }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8F5F0',
+    backgroundColor: '#FFFFFF',
   },
   scrollContent: {
     flexGrow: 1,
@@ -122,19 +127,19 @@ const styles = StyleSheet.create({
   brandBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#283933',
+    backgroundColor: '#FFD60A',
     borderRadius: 16,
     paddingHorizontal: 20,
     paddingVertical: 12,
     marginBottom: 16,
   },
   brandText: {
-    color: '#F7F3E7',
+    color: '#1B7F3A',
     fontSize: 32,
     fontWeight: '800',
   },
   brandAccent: {
-    color: '#d38525',
+    color: '#1B7F3A',
     marginLeft: 4,
   },
   subtitle: {
@@ -157,10 +162,19 @@ const styles = StyleSheet.create({
   inputGroup: {
     marginBottom: 16,
   },
+  forgotRow: {
+    alignSelf: 'flex-end',
+    marginTop: 10,
+  },
+  forgotLink: {
+    color: '#1B7F3A',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   label: {
     color: '#173B2B',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '400',
     marginBottom: 8,
   },
   input: {
@@ -185,7 +199,7 @@ const styles = StyleSheet.create({
   buttonText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '400',
   },
   switchRow: {
     flexDirection: 'row',
@@ -199,6 +213,6 @@ const styles = StyleSheet.create({
   switchLink: {
     color: '#173B2B',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '400',
   },
 });

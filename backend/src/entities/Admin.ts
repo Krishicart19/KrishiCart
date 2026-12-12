@@ -23,6 +23,10 @@ export class Admin {
   @Column({ name: 'is_active', default: true })
   isActive: boolean;
 
+  // Every token carries the version it was issued with; bumping this signs the admin out everywhere
+  @Column({ name: 'token_version', type: 'int', default: 0 })
+  tokenVersion: number;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 
@@ -32,7 +36,8 @@ export class Admin {
   @BeforeInsert()
   @BeforeUpdate()
   async hashPassword() {
-    if (this.password && !this.password.startsWith('$2a$')) {
+    // Already a bcrypt hash ($2a$, $2b$ or $2y$ depending on the library version): hashing it again would lock the account out
+    if (this.password && !/^\$2[aby]\$\d{2}\$/.test(this.password)) {
       this.password = await bcrypt.hash(this.password, 10);
     }
   }

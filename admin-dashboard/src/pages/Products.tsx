@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PlusIcon, PencilIcon, TrashIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
-import { adminApi } from '../api/adminApi';
+import { adminApi, sellingPrice } from '../api/adminApi';
 import type { Product, Category } from '../api/adminApi';
 
 const ITEMS_PER_PAGE = 10;
@@ -18,37 +18,47 @@ export function Products() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
 
-  const fetchProducts = async (page: number = 1) => {
-    try {
-      setLoading(true);
-      const [productsData, categoriesData] = await Promise.all([
-        adminApi.getProducts({
-          search: search || undefined,
-          categoryId: categoryFilter || undefined,
-          page,
-          limit: ITEMS_PER_PAGE,
-        }),
-        adminApi.getCategories(),
-      ]);
-      setProducts(productsData.products);
-      setTotalPages(productsData.pagination.totalPages);
-      setTotalProducts(productsData.pagination.total);
-      setCurrentPage(productsData.pagination.page);
-      setCategories(categoriesData);
-    } catch (error) {
-      console.error('Failed to fetch products:', error);
-    } finally {
-      setLoading(false);
-    }
+  // State is only set once the requests settle, so this is safe to start from an effect.
+  // Callers turn on the loading spinner themselves when they trigger a fetch.
+  const fetchProducts = useCallback((page: number = 1) =>
+    Promise.all([
+      adminApi.getProducts({
+        search: search || undefined,
+        categoryId: categoryFilter || undefined,
+        page,
+        limit: ITEMS_PER_PAGE,
+      }),
+      adminApi.getCategories(),
+    ])
+      .then(([productsData, categoriesData]) => {
+        setProducts(productsData.products);
+        setTotalPages(productsData.pagination.totalPages);
+        setTotalProducts(productsData.pagination.total);
+        setCurrentPage(productsData.pagination.page);
+        setCategories(categoriesData);
+      })
+      .catch((error) => console.error('Failed to fetch products:', error))
+      .finally(() => setLoading(false)),
+  [search, categoryFilter]);
+
+  // Back to page 1 whenever the filters change; the response sets currentPage
+  useEffect(() => {
+    fetchProducts(1);
+  }, [fetchProducts]);
+
+  const handleSearchChange = (value: string) => {
+    setLoading(true);
+    setSearch(value);
   };
 
-  useEffect(() => {
-    setCurrentPage(1);
-    fetchProducts(1);
-  }, [search, categoryFilter]);
+  const handleCategoryFilterChange = (value: string) => {
+    setLoading(true);
+    setCategoryFilter(value);
+  };
 
   const handlePageChange = (page: number) => {
     if (page < 1 || page > totalPages) return;
+    setLoading(true);
     fetchProducts(page);
   };
 
@@ -60,6 +70,7 @@ export function Products() {
       setProducts(products.filter(p => p.id !== id));
       // Refresh current page if it becomes empty
       if (products.length === 1 && currentPage > 1) {
+        setLoading(true);
         fetchProducts(currentPage - 1);
       }
     } catch (error) {
@@ -116,13 +127,13 @@ export function Products() {
               type="text"
               placeholder="Search products..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="input-field pl-10"
             />
           </div>
           <select
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(e) => handleCategoryFilterChange(e.target.value)}
             className="input-field md:w-48"
           >
             <option value="">All Categories</option>
@@ -181,7 +192,18 @@ export function Products() {
                       <td className="py-3 px-4 text-gray-600">
                         {categories.find(c => c.id === product.categoryId)?.name || product.categoryId}
                       </td>
-                      <td className="py-3 px-4 font-medium text-gray-900">₹{product.price}</td>
+                      <td className="py-3 px-4">
+                        {/* Price is the original price; the app charges it minus the discount */}
+                        {product.discount ? (
+                          <div>
+                            <span className="font-medium text-gray-900">₹{sellingPrice(product)}</span>
+                            <span className="ml-2 text-xs text-gray-400 line-through">₹{Number(product.price)}</span>
+                            <span className="ml-2 text-xs font-medium text-green-700">{product.discount}% off</span>
+                          </div>
+                        ) : (
+                          <span className="font-medium text-gray-900">₹{Number(product.price)}</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4">
                         <span
                           className={`px-2 py-1 rounded-full text-xs font-medium ${

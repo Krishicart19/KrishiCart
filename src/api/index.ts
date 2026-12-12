@@ -1,10 +1,14 @@
+import type { AdTileConfig, PromoBannerConfig } from '../config/promotions';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { Category, Product, ProductImage } from '../types/catalog';
 
-// Use your computer's IP for mobile devices, localhost for web
-const API_BASE = Platform.OS === 'web'
+// On a phone, reach the backend on the same computer Expo Go loaded the app from (hostUri is e.g. "10.198.160.24:8081"),
+// so it keeps working when that computer's IP changes. Web runs on the computer itself, so it uses localhost.
+const devHost = Constants.expoConfig?.hostUri?.split(':')[0];
+const API_BASE = Platform.OS === 'web' || !devHost
   ? 'http://localhost:3001/api'
-  : 'http://192.168.0.106:3001/api';
+  : `http://${devHost}:3001/api`;
 
 type APIProductImage = {
   id: number;
@@ -28,6 +32,24 @@ type APIProduct = {
   imageUrl?: string;
   images?: APIProductImage[];
   variants?: string;
+  stock?: number;
+  reviewCount?: number;
+};
+
+export type Review = {
+  id: number;
+  productId: string;
+  userName: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ReviewSummary = {
+  average: number;
+  count: number;
+  distribution: Record<1 | 2 | 3 | 4 | 5, number>;
 };
 
 export type User = {
@@ -48,6 +70,8 @@ export type SignUpData = {
   password: string;
   pinCode: string;
   address: string;
+  // A friend's code, typed at sign-up only
+  referralCode?: string;
 };
 
 export type SignInData = {
@@ -74,6 +98,8 @@ const mapProduct = (p: APIProduct): Product => ({
   imageUrl: p.imageUrl,
   images: p.images,
   variants: p.variants,
+  stock: p.stock ?? 0,
+  reviewCount: p.reviewCount ?? 0,
 });
 
 export const api = {
@@ -98,6 +124,21 @@ export const api = {
     if (!response.ok) throw new Error('Failed to fetch product');
     const data: APIProduct = await response.json();
     return mapProduct(data);
+  },
+
+  // Running note, sliding ads and ad tiles for Home, as managed in the admin dashboard
+  async getPromotions(): Promise<HomePromotions> {
+    const response = await fetch(`${API_BASE}/promotions`);
+    if (!response.ok) throw new Error('Failed to fetch promotions');
+    return response.json();
+  },
+
+  // Most-sold products (topped up with the highest rated while there are few orders)
+  async getBestSellers(limit = 10): Promise<Product[]> {
+    const response = await fetch(`${API_BASE}/products/best-sellers?limit=${limit}`);
+    if (!response.ok) throw new Error('Failed to fetch best sellers');
+    const data: APIProduct[] = await response.json();
+    return data.map(mapProduct);
   },
 
   async searchProducts(query: string): Promise<Product[]> {
@@ -129,6 +170,55 @@ export const api = {
     return result;
   },
 
+  async getReviews(productId: string): Promise<{ summary: ReviewSummary; reviews: Review[] }> {
+    const response = await fetch(`${API_BASE}/products/${encodeURIComponent(productId)}/reviews`);
+    if (!response.ok) throw new Error('Failed to load reviews');
+    return response.json();
+  },
+
+  // Whether the signed-in customer may review this product (they ordered it), and their review if any
+  async getMyReview(token: string, productId: string): Promise<{ canReview: boolean; review: Review | null }> {
+    const response = await fetch(`${API_BASE}/products/${encodeURIComponent(productId)}/reviews/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error('Failed to load your review');
+    return response.json();
+  },
+
+  async saveReview(token: string, productId: string, rating: number, comment: string): Promise<Review> {
+    const response = await fetch(`${API_BASE}/products/${encodeURIComponent(productId)}/reviews`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ rating, comment }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not save your review');
+    return result;
+  },
+
+  // Texts a reset code; the reply is the same whether or not the number has an account
+  async requestPasswordReset(mobileNumber: string): Promise<string> {
+    const response = await fetch(`${API_BASE}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobileNumber }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not send the code');
+    return result.message;
+  },
+
+  async resetPassword(mobileNumber: string, code: string, newPassword: string): Promise<string> {
+    const response = await fetch(`${API_BASE}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobileNumber, code, newPassword }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not reset the password');
+    return result.message;
+  },
+
   async getProfile(token: string): Promise<User> {
     const response = await fetch(`${API_BASE}/auth/profile`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -138,7 +228,8 @@ export const api = {
     return result;
   },
 
-  async updateProfile(token: string, data: Partial<SignUpData>): Promise<User> {
+  // After a password change the response also carries a replacement token
+  async updateProfile(token: string, data: Partial<SignUpData> & { currentPassword?: string }): Promise<User & { token?: string }> {
     const response = await fetch(`${API_BASE}/auth/profile`, {
       method: 'PUT',
       headers: {
@@ -159,10 +250,11 @@ export const api = {
     return response.json();
   },
 
-  async createOrder(data: CreateOrderData): Promise<CreateOrderResponse> {
+  // Order endpoints need the signed-in customer's token and only ever return that customer's own orders
+  async createOrder(token: string, data: CreateOrderData): Promise<CreateOrderResponse> {
     const response = await fetch(`${API_BASE}/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(data),
     });
     const result = await response.json();
@@ -170,28 +262,42 @@ export const api = {
     return result;
   },
 
-  async getOrder(id: number): Promise<Order> {
-    const response = await fetch(`${API_BASE}/orders/${id}`);
+  // Also says what else comes off the next order: the referral bonus (a referred customer's first order) and credit
+  async getFirstOrderCoupon(token: string): Promise<{ code: string; discount: number; minItemsTotal: number; eligible: boolean; referralBonus: number; creditBalance: number }> {
+    const response = await fetch(`${API_BASE}/orders/coupon/first-order`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error('Failed to check coupon');
+    return response.json();
+  },
+
+  async getReferral(token: string): Promise<ReferralSummary> {
+    const response = await fetch(`${API_BASE}/auth/referral`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error('Failed to load referral details');
+    return response.json();
+  },
+
+  async getOrder(token: string, id: number): Promise<Order> {
+    const response = await fetch(`${API_BASE}/orders/${id}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error('Failed to fetch order');
     return response.json();
   },
 
-  async getUserOrders(userId: string): Promise<Order[]> {
-    const response = await fetch(`${API_BASE}/orders/user/${userId}`);
+  async getUserOrders(token: string, userId: string): Promise<Order[]> {
+    const response = await fetch(`${API_BASE}/orders/user/${userId}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error('Failed to fetch orders');
     return response.json();
   },
 
-  async markPaymentSubmitted(orderId: number): Promise<Order> {
+  async markPaymentSubmitted(token: string, orderId: number): Promise<Order> {
     const response = await fetch(`${API_BASE}/orders/${orderId}/payment-submitted`, {
       method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) throw new Error('Failed to update order');
     return response.json();
   },
 
-  async getSavedAddresses(userId: string): Promise<SavedAddress[]> {
-    const response = await fetch(`${API_BASE}/orders/addresses/${userId}`);
+  async getSavedAddresses(token: string, userId: string): Promise<SavedAddress[]> {
+    const response = await fetch(`${API_BASE}/orders/addresses/${userId}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error('Failed to fetch saved addresses');
     return response.json();
   },
@@ -215,6 +321,16 @@ export type OrderItem = {
   selectedVariants?: string;
 };
 
+// Profile's "Refer a friend" card
+export type ReferralSummary = {
+  code: string;
+  creditBalance: number;
+  friendsJoined: number;
+  friendsRewarded: number;
+  friendBonus: number;
+  referrerReward: number;
+};
+
 export type Order = {
   id: number;
   userId: string;
@@ -222,7 +338,12 @@ export type Order = {
   userMobile: string;
   deliveryAddress: string;
   pinCode: string;
+  // Net of any coupon, and including any delivery fee
   totalAmount: number;
+  couponCode?: string | null;
+  couponDiscount?: number | string;
+  referralBonus?: number | string;
+  creditUsed?: number | string;
   paymentMethod: 'UPI' | 'COD';
   paymentStatus: 'pending' | 'submitted' | 'verified' | 'failed';
   orderStatus: 'placed' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
@@ -231,21 +352,18 @@ export type Order = {
   items: OrderItem[];
 };
 
+// What the customer chooses; the server fills in names and prices from the catalogue and works out the total
 export type CreateOrderData = {
-  userId: string;
   userName: string;
   userMobile: string;
   deliveryAddress: string;
   pinCode: string;
-  totalAmount: number;
   paymentMethod: 'UPI' | 'COD';
+  // Checked again by the server, which refuses the order if it does not apply
+  couponCode?: string;
   items: {
     productId: string;
-    productName: string;
-    productImage?: string;
     quantity: number;
-    price: number;
-    unit?: string;
     selectedVariants?: string;
   }[];
 };
@@ -259,6 +377,15 @@ export type CreateOrderResponse = {
     transactionNote: string;
     upiLink: string;
   } | null;
+};
+
+export type HomePromotions = {
+  tickerMessages: string[];
+  topAds: PromoBannerConfig[];
+  bottomAds: PromoBannerConfig[];
+  tiles: AdTileConfig[];
+  bottomTiles: AdTileConfig[];
+  offerTiles: AdTileConfig[];
 };
 
 export const getApiUrl = (): string => API_BASE;

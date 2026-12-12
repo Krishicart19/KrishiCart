@@ -1,59 +1,37 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import type { ReactNode } from 'react';
 import { adminApi } from '../api/adminApi';
 import type { Admin } from '../api/adminApi';
-
-interface AuthContextType {
-  admin: Admin | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  signup: (name: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+import { AuthContext } from './useAuth';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<Admin | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('adminToken');
-    const storedAdmin = localStorage.getItem('adminUser');
+    // Older versions kept the token here; wipe it so it can't be read by scripts
+    localStorage.removeItem('adminToken');
+    localStorage.removeItem('adminUser');
 
-    if (token && storedAdmin) {
-      setAdmin(JSON.parse(storedAdmin));
-      adminApi.getProfile()
-        .then(setAdmin)
-        .catch(() => {
-          localStorage.removeItem('adminToken');
-          localStorage.removeItem('adminUser');
-          setAdmin(null);
-        })
-        .finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
-    }
+    // The session cookie can't be read from the page, so ask the server whether it is still valid
+    adminApi.getProfile()
+      .then(setAdmin)
+      .catch(() => setAdmin(null))
+      .finally(() => setIsLoading(false));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await adminApi.login(email, password);
-    localStorage.setItem('adminToken', result.token);
-    localStorage.setItem('adminUser', JSON.stringify(result.admin));
     setAdmin(result.admin);
   }, []);
 
-  const signup = useCallback(async (name: string, email: string, password: string) => {
-    const result = await adminApi.signup(name, email, password);
-    localStorage.setItem('adminToken', result.token);
-    localStorage.setItem('adminUser', JSON.stringify(result.admin));
-    setAdmin(result.admin);
-  }, []);
-
-  const logout = useCallback(() => {
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminUser');
-    setAdmin(null);
+  const logout = useCallback(async () => {
+    try {
+      // Revokes the session on the server too, not just in this browser
+      await adminApi.logout();
+    } finally {
+      setAdmin(null);
+    }
   }, []);
 
   return (
@@ -63,19 +41,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         isAuthenticated: !!admin,
         login,
-        signup,
         logout,
       }}
     >
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider');
-  }
-  return context;
 }

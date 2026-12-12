@@ -1,72 +1,163 @@
+import { EntityManager, In } from 'typeorm';
 import { AppDataSource } from '../config/database';
 import { Order, PaymentMethod, PaymentStatus, OrderStatus } from '../entities/Order';
 import { OrderItem } from '../entities/OrderItem';
+import { Product } from '../entities/Product';
+import { User } from '../entities/User';
+import { REFERRAL, ReferralService } from './referral.service';
 
 const orderRepository = () => AppDataSource.getRepository(Order);
-const orderItemRepository = () => AppDataSource.getRepository(OrderItem);
+const productRepository = () => AppDataSource.getRepository(Product);
 
+export const MAX_QUANTITY_PER_ITEM = 1000;
+
+// Orders whose items come to less than this pay a delivery fee, which is added to the order total.
+// Must match the app's src/config/delivery.ts, which shows the same fee in the cart and at checkout
+export const FREE_DELIVERY_THRESHOLD = 499;
+export const DELIVERY_FEE = 40;
+
+// Money off a customer's first order. Must match the app's src/config/coupons.ts
+export const FIRST_ORDER_COUPON = { code: 'WELCOME50', discount: 50, minItemsTotal: 199 };
+
+// A problem with what the customer sent (unknown product, bad quantity); the controller turns it into a 400
+export class OrderValidationError extends Error {}
+
+// The customer only chooses what and how many: names, images and prices are always read from the catalogue
 export interface CreateOrderData {
   userId: string;
   userName: string;
   userMobile: string;
   deliveryAddress: string;
   pinCode: string;
-  totalAmount: number;
   paymentMethod: PaymentMethod;
+  // Optional; checked here, and the order is refused if it does not apply
+  couponCode?: string;
   items: {
     productId: string;
-    productName: string;
-    productImage?: string;
     quantity: number;
-    price: number;
-    unit?: string;
     selectedVariants?: string;
   }[];
 }
 
+// Same rule as the app's sellingPrice: the stored price is the MRP and the discount percentage comes off it
+function sellingPrice(product: Product): number {
+  const price = Number(product.price);
+  const discount = product.discount ?? 0;
+  return discount > 0 ? Math.round(price * (1 - discount / 100)) : price;
+}
+
 export const OrderService = {
   async create(data: CreateOrderData): Promise<Order> {
-    const repo = orderRepository();
+    for (const item of data.items) {
+      if (typeof item.productId !== 'string' || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_QUANTITY_PER_ITEM) {
+        throw new OrderValidationError('Each item needs a product and a quantity between 1 and 1000');
+      }
+    }
+
+    const productIds = [...new Set(data.items.map((item) => item.productId))];
+    const products = await productRepository().find({ where: { id: In(productIds) } });
+    const productsById = new Map(products.map((product) => [product.id, product]));
+    const missing = productIds.filter((id) => !productsById.has(id));
+    if (missing.length > 0) {
+      throw new OrderValidationError('Some items in your cart are no longer available');
+    }
+
+    const pricedItems = data.items.map((item) => {
+      const product = productsById.get(item.productId)!;
+      return { product, quantity: item.quantity, price: sellingPrice(product), selectedVariants: item.selectedVariants };
+    });
+    const itemsTotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    // The order keeps the grand total; the delivery charge is what's left after the items and the discounts below
+    const deliveryFee = itemsTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+    const couponDiscount = data.couponCode ? await this.couponDiscountFor(data.userId, data.couponCode, itemsTotal) : 0;
 
     const isCOD = data.paymentMethod === 'COD';
 
-    const order = repo.create({
-      userId: data.userId,
-      userName: data.userName,
-      userMobile: data.userMobile,
-      deliveryAddress: data.deliveryAddress,
-      pinCode: data.pinCode,
-      totalAmount: data.totalAmount,
-      paymentMethod: data.paymentMethod,
-      paymentStatus: isCOD ? 'verified' : 'pending', // COD orders are auto-verified
-      orderStatus: isCOD ? 'confirmed' : 'placed', // COD orders are auto-confirmed
+    // One transaction, so credit is only ever spent on an order that is actually saved. The customer's row is
+    // locked while their balance is read and reduced, so two orders at once can't both spend the same credit
+    const orderId = await AppDataSource.transaction(async (manager) => {
+      const customer = await manager.findOne(User, { where: { id: data.userId }, lock: { mode: 'pessimistic_write' } });
+
+      // A referred customer's first order gets extra money off, on top of any coupon
+      const referralBonus = customer?.referredBy && itemsTotal >= REFERRAL.minItemsTotal && (await this.isFirstOrder(data.userId, manager))
+        ? Math.min(REFERRAL.friendBonus, itemsTotal - couponDiscount)
+        : 0;
+      const beforeCredit = itemsTotal + deliveryFee - couponDiscount - referralBonus;
+      const creditUsed = customer ? ReferralService.creditUsableFor(Number(customer.creditBalance), beforeCredit) : 0;
+      if (creditUsed > 0) {
+        await manager.decrement(User, { id: data.userId }, 'creditBalance', creditUsed);
+      }
+      const totalAmount = beforeCredit - creditUsed;
+
+      const repo = manager.getRepository(Order);
+      const order = repo.create({
+        userId: data.userId,
+        userName: data.userName,
+        userMobile: data.userMobile,
+        deliveryAddress: data.deliveryAddress,
+        pinCode: data.pinCode,
+        totalAmount,
+        couponCode: couponDiscount > 0 ? FIRST_ORDER_COUPON.code : null,
+        couponDiscount,
+        referralBonus,
+        creditUsed,
+        paymentMethod: data.paymentMethod,
+        paymentStatus: isCOD ? 'verified' : 'pending', // COD orders are auto-verified
+        orderStatus: isCOD ? 'confirmed' : 'placed', // COD orders are auto-confirmed
+      });
+
+      const savedOrder = await repo.save(order);
+
+      // Generate UPI transaction note (only for UPI payments)
+      if (!isCOD) {
+        savedOrder.upiTransactionNote = `KC${savedOrder.id}`;
+        await repo.save(savedOrder);
+      }
+
+      // Create order items
+      const itemRepo = manager.getRepository(OrderItem);
+      for (const item of pricedItems) {
+        const orderItem = itemRepo.create({
+          orderId: savedOrder.id,
+          productId: item.product.id,
+          productName: item.product.name,
+          productImage: item.product.imageUrl,
+          quantity: item.quantity,
+          price: item.price,
+          unit: item.product.unit,
+          selectedVariants: item.selectedVariants,
+        });
+        await itemRepo.save(orderItem);
+      }
+
+      return savedOrder.id;
     });
 
-    const savedOrder = await repo.save(order);
+    return this.findById(orderId) as Promise<Order>;
+  },
 
-    // Generate UPI transaction note (only for UPI payments)
-    if (!isCOD) {
-      savedOrder.upiTransactionNote = `KC${savedOrder.id}`;
-      await repo.save(savedOrder);
+  // A first order is one placed while the customer has no other order, apart from cancelled ones
+  async isFirstOrder(userId: string, manager?: EntityManager): Promise<boolean> {
+    const previous = await (manager ? manager.getRepository(Order) : orderRepository())
+      .createQueryBuilder('order')
+      .where('order.userId = :userId', { userId })
+      .andWhere('order.orderStatus != :cancelled', { cancelled: 'cancelled' })
+      .getCount();
+    return previous === 0;
+  },
+
+  // How much the coupon takes off these items, or a validation error saying why it cannot be used
+  async couponDiscountFor(userId: string, code: string, itemsTotal: number): Promise<number> {
+    if (code.trim().toUpperCase() !== FIRST_ORDER_COUPON.code) {
+      throw new OrderValidationError('This coupon code is not valid');
     }
-
-    // Create order items
-    const itemRepo = orderItemRepository();
-    for (const item of data.items) {
-      const orderItem = itemRepo.create({
-        orderId: savedOrder.id,
-        productId: item.productId,
-        productName: item.productName,
-        productImage: item.productImage,
-        quantity: item.quantity,
-        price: item.price,
-        unit: item.unit,
-        selectedVariants: item.selectedVariants,
-      });
-      await itemRepo.save(orderItem);
+    if (itemsTotal < FIRST_ORDER_COUPON.minItemsTotal) {
+      throw new OrderValidationError(`${FIRST_ORDER_COUPON.code} needs items worth at least ₹${FIRST_ORDER_COUPON.minItemsTotal}`);
     }
-
-    return this.findById(savedOrder.id) as Promise<Order>;
+    if (!(await this.isFirstOrder(userId))) {
+      throw new OrderValidationError(`${FIRST_ORDER_COUPON.code} is only for your first order`);
+    }
+    return Math.min(FIRST_ORDER_COUPON.discount, itemsTotal);
   },
 
   async findById(id: number): Promise<Order | null> {
@@ -145,14 +236,30 @@ export const OrderService = {
     return repo.save(order);
   },
 
+  // Also settles referral money: delivering a referred customer's first order rewards whoever referred them, and
+  // cancelling an order gives back any credit it used
   async updateOrderStatus(id: number, status: OrderStatus): Promise<Order | null> {
-    const repo = orderRepository();
-    const order = await repo.findOne({ where: { id } });
+    return AppDataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Order);
+      const order = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
 
-    if (!order) return null;
+      if (!order) return null;
 
-    order.orderStatus = status;
-    return repo.save(order);
+      const previousStatus = order.orderStatus;
+      order.orderStatus = status;
+      // Cash on delivery is collected at the door, so a delivered COD order is paid (and counts towards revenue)
+      if (status === 'delivered' && order.paymentMethod === 'COD' && order.paymentStatus !== 'verified') {
+        order.paymentStatus = 'verified';
+        order.verifiedAt = new Date();
+      }
+      if (status === 'delivered' && previousStatus !== 'delivered') {
+        await ReferralService.rewardReferrerIfDue(manager, order);
+      }
+      if (status === 'cancelled' && previousStatus !== 'cancelled') {
+        await ReferralService.refundCreditIfDue(manager, order);
+      }
+      return repo.save(order);
+    });
   },
 
   async markPaymentSubmitted(id: number): Promise<Order | null> {

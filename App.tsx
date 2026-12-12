@@ -1,42 +1,81 @@
 ﻿import { StatusBar } from 'expo-status-bar';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, FlatList, Image, Linking, Platform, Pressable, SafeAreaView, ScrollView, StatusBar as NativeStatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { FONT_FAMILY, Text, TextInput } from './src/components/Typography';
 import * as Clipboard from 'expo-clipboard';
-import type { FlatList as FlatListType, ScrollView as ScrollViewType } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
+// Side gutter shared by every page, the floating header and the full-width bits that cancel it out
+const SCREEN_GUTTER = 10;
+// Behind the KrishiCart logo; lighter than the #FFC107 accent so the filled cart button beside it still stands out
+const LOGO_YELLOW = '#FFE066';
+import type { FlatList as FlatListType, HostInstance, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ProductCard } from './src/components/ProductCard';
+import { sellingPrice } from './src/utils/pricing';
+import { isLowStock } from './src/utils/stock';
+import { HomeSkeleton, Skeleton } from './src/components/Skeleton';
+import { ReviewsSection } from './src/components/ReviewsSection';
+import { AddToCartControl } from './src/components/AddToCartControl';
 import { ImageCarousel } from './src/components/ImageCarousel';
-import { api, Order, CreateOrderResponse, SavedAddress } from './src/api';
+import { AdCarousel } from './src/components/AdCarousel';
+import { AdGrid } from './src/components/AdGrid';
+import { DealsCountdown } from './src/components/DealsCountdown';
+import { ProductRail } from './src/components/ProductRail';
+import { PromoTicker } from './src/components/PromoTicker';
+import { SplashIntro } from './src/components/SplashIntro';
+import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
+import { deliveryFeeFor } from './src/config/delivery';
+import { FIRST_ORDER_COUPON, firstOrderDiscountFor } from './src/config/coupons';
+import { CouponProvider, useCoupon } from './src/context/CouponContext';
+import { creditUsableFor, referralBonusFor } from './src/config/referrals';
+import { OrdersScreen } from './src/screens/OrdersScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
+import { CartScreen } from './src/screens/CartScreen';
+import { OrderConfirmationScreen } from './src/screens/OrderConfirmationScreen';
+import { AD_SLIDES, AD_TILES, BOTTOM_AD_SLIDES, BOTTOM_AD_TILES, OFFER_AD_TILES, TICKER_MESSAGES } from './src/config/promotions';
+import { api, Order, CreateOrderResponse, HomePromotions, SavedAddress } from './src/api';
 
 const CART_STORAGE_KEY = '@KrishiCart:cart';
 import { CartItem, Category, Product, ProductImage } from './src/types/catalog';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { SavedProductsProvider, useSavedProducts } from './src/context/SavedProductsContext';
+import { FlyToCartProvider, useFlyToCart } from './src/context/FlyToCartContext';
 import { SignInScreen } from './src/screens/SignInScreen';
+import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { SignUpScreen } from './src/screens/SignUpScreen';
 
-type Tab = 'categories' | 'orders' | 'profile';
+type Tab = 'home' | 'categories' | 'orders' | 'profile';
 
 function MainApp() {
-  const [activeTab, setActiveTab] = useState<Tab>('categories');
+  const [activeTab, setActiveTab] = useState<Tab>('home');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedMainCategory, setSelectedMainCategory] = useState<string | null>(null);
   const [previousCategory, setPreviousCategory] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
-  const [searchCategory, setSearchCategory] = useState('all');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartScreenOpen, setCartScreenOpen] = useState(false);
   const categoryListRef = useRef<FlatListType<Product>>(null);
   const categoryScrollOffsetRef = useRef(0);
-  const categoriesScrollRef = useRef<ScrollViewType>(null);
+  const replaceNavigationRef = useRef(false);
+  const categoriesScrollRef = useRef<ScrollViewInstance>(null);
   const categoriesScrollOffsetRef = useRef(0);
+  // Where the Categories tab was scrolled to when you left it, so coming back returns you to the same spot
+  const categoriesTabOffsetRef = useRef(0);
   const [navigationStack, setNavigationStack] = useState<Array<{
     activeTab: Tab;
+    selectedMainCategory: string | null;
     selectedCategory: string | null;
     selectedProduct: string | null;
     cartScreenOpen: boolean;
   }>>([{
-    activeTab: 'categories',
+    activeTab: 'home',
+    selectedMainCategory: null,
     selectedCategory: null,
     selectedProduct: null,
     cartScreenOpen: false,
@@ -48,6 +87,29 @@ function MainApp() {
   const [error, setError] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<CreateOrderResponse | null>(null);
+  const { isAuthenticated } = useAuth();
+  // Sign in / sign up open over the current screen; a guest who tried to check out continues to checkout once signed in
+  const [authScreen, setAuthScreen] = useState<'signin' | 'signup' | 'forgot' | null>(null);
+  const checkoutAfterSignInRef = useRef(false);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    setAuthScreen(null);
+    if (checkoutAfterSignInRef.current) {
+      checkoutAfterSignInRef.current = false;
+      setCartScreenOpen(false);
+      setCheckoutOpen(true);
+    }
+  }, [isAuthenticated]);
+
+  // Every product page opened, however it was reached, goes to the front of "Recently viewed"
+  const { markViewed } = useSavedProducts();
+  useEffect(() => {
+    if (selectedProduct) markViewed(selectedProduct.id);
+  }, [selectedProduct, markViewed]);
+
+  // "Added · View cart" bar; the key restarts its timer when another product is added while it's showing
+  const [addedNotice, setAddedNotice] = useState<{ key: number; name: string } | null>(null);
 
   // Load cart from storage on mount
   useEffect(() => {
@@ -100,6 +162,12 @@ function MainApp() {
   // Handle Android back button
   useEffect(() => {
     const handleBackPress = () => {
+      // If sign in / sign up is open, close it
+      if (authScreen) {
+        checkoutAfterSignInRef.current = false;
+        setAuthScreen(null);
+        return true;
+      }
       // If checkout is open, go back to cart
       if (checkoutOpen) {
         setCheckoutOpen(false);
@@ -130,12 +198,20 @@ function MainApp() {
         }, 100);
         return true;
       }
-      // If on orders or profile tab, go back to categories
-      if (activeTab !== 'categories') {
-        setActiveTab('categories');
+      // If a main category is open, go back to the main category list
+      if (selectedMainCategory) {
+        setSelectedMainCategory(null);
         return true;
       }
-      // Allow default back behavior (exit app) only on categories home screen
+      // If on any other tab, go back to home
+      if (activeTab !== 'home') {
+        if (activeTab === 'categories') categoriesTabOffsetRef.current = categoriesScrollOffsetRef.current;
+        setActiveTab('home');
+        // Categories shares Home's scroll view, so start Home at the top rather than where Categories was
+        categoriesScrollRef.current?.scrollTo({ y: 0, animated: false });
+        return true;
+      }
+      // Allow default back behavior (exit app) only on the home screen
       return false;
     };
 
@@ -143,13 +219,14 @@ function MainApp() {
       const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
       return () => subscription.remove();
     }
-  }, [checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, activeTab, searchText]);
+  }, [authScreen, checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText]);
 
   // Sync app state changes to navigation stack on web
   useEffect(() => {
     if (Platform.OS === 'web') {
       const currentState = {
         activeTab,
+        selectedMainCategory,
         selectedCategory,
         selectedProduct: selectedProduct?.id || null,
         cartScreenOpen,
@@ -160,11 +237,16 @@ function MainApp() {
       // Check if state actually changed
       const stateChanged =
         lastStackState.activeTab !== currentState.activeTab ||
+        lastStackState.selectedMainCategory !== currentState.selectedMainCategory ||
         lastStackState.selectedCategory !== currentState.selectedCategory ||
         lastStackState.selectedProduct !== currentState.selectedProduct ||
         lastStackState.cartScreenOpen !== currentState.cartScreenOpen;
 
-      if (stateChanged) {
+      if (stateChanged && replaceNavigationRef.current) {
+        replaceNavigationRef.current = false;
+        setNavigationStack([...navigationStack.slice(0, -1), currentState]);
+        window.history.replaceState(currentState, '', window.location.pathname);
+      } else if (stateChanged) {
         // Push new state to navigation stack
         const newStack = [...navigationStack, currentState];
         setNavigationStack(newStack);
@@ -173,7 +255,7 @@ function MainApp() {
         window.history.pushState(currentState, '', window.location.pathname);
       }
     }
-  }, [cartScreenOpen, selectedProduct?.id, selectedCategory, activeTab]);
+  }, [cartScreenOpen, selectedProduct?.id, selectedCategory, selectedMainCategory, activeTab]);
 
   // Handle browser back button on web platform
   useEffect(() => {
@@ -188,6 +270,7 @@ function MainApp() {
 
           // Restore app state from the previous navigation entry
           setActiveTab(previousState.activeTab);
+          setSelectedMainCategory(previousState.selectedMainCategory);
           setSelectedCategory(previousState.selectedCategory);
           setCartScreenOpen(previousState.cartScreenOpen);
 
@@ -227,7 +310,8 @@ function MainApp() {
   useEffect(() => {
     if (Platform.OS === 'web') {
       const initialState = {
-        activeTab: 'categories' as Tab,
+        activeTab: 'home' as Tab,
+        selectedMainCategory: null,
         selectedCategory: null,
         selectedProduct: null,
         cartScreenOpen: false,
@@ -236,17 +320,25 @@ function MainApp() {
     }
   }, []);
 
+  // Selecting a main category (the sidebar's "All" entry) shows the products of all its subcategories
   const visibleProducts = useMemo(() => products.filter((product) => {
-    const categoryMatches = selectedCategory === null || product.categoryId === selectedCategory;
+    const parentId = categories.find((category) => category.id === product.categoryId)?.parentId;
+    const categoryMatches = selectedCategory === null || product.categoryId === selectedCategory || parentId === selectedCategory;
     const trimmedSearch = searchText.trim().toLowerCase();
     const textMatches = trimmedSearch.length === 0 || product.name.toLowerCase().includes(trimmedSearch);
     return categoryMatches && textMatches;
-  }), [searchText, selectedCategory]);
+  }), [products, categories, searchText, selectedCategory]);
+
+  // Re-reads the catalogue, e.g. after a review changes a product's rating
+  const reloadProducts = useCallback(() => {
+    api.getProducts().then(setProducts).catch(() => {});
+  }, []);
 
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
-  const cartTotal = cart.reduce((total, item) => total + item.quantity * item.price, 0);
+  const cartTotal = cart.reduce((total, item) => total + item.quantity * sellingPrice(item), 0);
 
   const addToCart = useCallback((product: Product) => {
+    setAddedNotice({ key: Date.now(), name: product.name });
     setCart((currentCart) => {
       const existingItem = currentCart.find((item) => item.id === product.id);
       if (existingItem) {
@@ -262,23 +354,69 @@ function MainApp() {
       .filter((item) => item.quantity > 0));
   }, []);
 
+  // Home, Categories, Orders and Profile themselves, with no category or product page open on top
+  const atTabRoot = !(selectedMainCategory || selectedCategory || selectedProduct);
+
+  // The tab pages have the cart bar, so a leftover "Added" notice is dropped there rather than popping up later
+  useEffect(() => {
+    if (atTabRoot && addedNotice) setAddedNotice(null);
+  }, [atTabRoot, addedNotice]);
+
   const openCart = useCallback(() => {
     setCartScreenOpen(true);
   }, []);
 
   const openCheckout = useCallback(() => {
+    if (!isAuthenticated) {
+      checkoutAfterSignInRef.current = true;
+      setAuthScreen('signin');
+      return;
+    }
     setCheckoutOpen(true);
     setCartScreenOpen(false);
-  }, []);
+  }, [isAuthenticated]);
 
   const clearCart = useCallback(() => {
     setCart([]);
   }, []);
 
+  const isProductAvailable = useCallback(
+    (productId: string) => products.some((product) => product.id === productId),
+    [products],
+  );
+
+  // Adds a past order's items back to the cart in the same quantities (on top of anything already there) and opens
+  // the cart. Products no longer in the catalogue are skipped; returns how many items were added.
+  const reorder = useCallback((order: Order) => {
+    const available = (order.items ?? [])
+      .map((item) => ({ product: products.find((product) => product.id === item.productId), quantity: item.quantity }))
+      .filter((entry): entry is { product: Product; quantity: number } => entry.product !== undefined);
+    if (available.length === 0) return 0;
+
+    setCart((currentCart) => {
+      const nextCart = [...currentCart];
+      for (const { product, quantity } of available) {
+        const index = nextCart.findIndex((item) => item.id === product.id);
+        if (index >= 0) nextCart[index] = { ...nextCart[index], quantity: nextCart[index].quantity + quantity };
+        else nextCart.push({ ...product, quantity });
+      }
+      return nextCart;
+    });
+    setCartScreenOpen(true);
+    return available.length;
+  }, [products]);
+
   const handleOrderComplete = useCallback(() => {
     setCheckoutOpen(false);
     setCurrentOrder(null);
-    setActiveTab('categories');
+    setActiveTab('home');
+  }, []);
+
+  // From the order receipt straight to the Orders tab, where the new order is at the top
+  const handleViewOrders = useCallback(() => {
+    setCheckoutOpen(false);
+    setCurrentOrder(null);
+    setActiveTab('orders');
   }, []);
 
   const openCategory = useCallback((categoryId: string) => {
@@ -286,6 +424,38 @@ function MainApp() {
     setSearchText('');
     setSelectedCategory(categoryId);
   }, [selectedCategory]);
+
+  // The main category whose subcategories fill the sidebar: the selected one's parent, or the selected one itself when "All" is chosen
+  const sidebarParent = useMemo(() => {
+    const selected = categories.find((category) => category.id === selectedCategory);
+    if (!selected) return undefined;
+    if (selected.parentId) return categories.find((category) => category.id === selected.parentId);
+    return categories.some((category) => category.parentId === selected.id) ? selected : undefined;
+  }, [categories, selectedCategory]);
+
+  const siblingCategories = useMemo(
+    () => (sidebarParent ? categories.filter((category) => category.parentId === sidebarParent.id) : []),
+    [categories, sidebarParent],
+  );
+
+  // Product count per category; a main category also counts its subcategories' products
+  const productCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const product of products) {
+      counts[product.categoryId] = (counts[product.categoryId] ?? 0) + 1;
+      const parentId = categories.find((category) => category.id === product.categoryId)?.parentId;
+      if (parentId) counts[parentId] = (counts[parentId] ?? 0) + 1;
+    }
+    return counts;
+  }, [products, categories]);
+
+  // Switching from the sidebar replaces the current history entry so Back leaves the category instead of stepping through siblings
+  const switchSubcategory = useCallback((categoryId: string) => {
+    replaceNavigationRef.current = true;
+    setSelectedCategory(categoryId);
+    categoryScrollOffsetRef.current = 0;
+    categoryListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []);
 
   const handleCategoriesScroll = useCallback((offset: number) => {
     categoriesScrollOffsetRef.current = offset;
@@ -321,31 +491,49 @@ function MainApp() {
     } else if (selectedCategory) {
       setSelectedCategory(null);
       setSearchText('');
+    } else if (selectedMainCategory) {
+      setSelectedMainCategory(null);
     }
   }
 
   function changeTab(tab: Tab) {
+    if (activeTab === 'categories' && tab !== 'categories') {
+      categoriesTabOffsetRef.current = categoriesScrollOffsetRef.current;
+    }
     setCartScreenOpen(false);
     setActiveTab(tab);
+    setSelectedMainCategory(null);
     setSelectedCategory(null);
     setSelectedProduct(null);
-    if (tab === 'categories') {
+    if (tab === 'home' || tab === 'categories') {
       setSearchText('');
+    }
+    // Home and Categories share one scroll view. Home starts at the top; Categories returns to where you left it,
+    // once its content has rendered (and remounted, when coming from Orders or Profile).
+    // Tapping the tab you're already on scrolls back up smoothly
+    if (tab === activeTab && (tab === 'home' || tab === 'categories')) {
+      categoriesScrollRef.current?.scrollTo({ y: 0, animated: true });
+    } else if (tab === 'home') {
+      categoriesScrollRef.current?.scrollTo({ y: 0, animated: false });
+    } else if (tab === 'categories') {
+      const savedOffset = categoriesTabOffsetRef.current;
+      setTimeout(() => {
+        categoriesScrollRef.current?.scrollTo({ y: savedOffset, animated: false });
+      }, 100);
     }
   }
 
-  const mainScreen = activeTab === 'categories' ? (
+  const mainScreen = activeTab === 'home' || activeTab === 'categories' ? (
     <View style={{ flex: 1 }}>
       <View style={styles.screenLayer}>
         <CategoriesScreen
-          cartCount={cartCount}
+          mode={activeTab === 'home' ? 'home' : 'categories'}
+          covered={Boolean(selectedMainCategory || selectedCategory || selectedProduct)}
           cart={cart}
-          onOpenCart={openCart}
+          onOpenProfile={() => changeTab('profile')}
           onOpenCategory={openCategory}
           searchText={searchText}
           onSearchChange={setSearchText}
-          searchCategory={searchCategory}
-          onCategorySelect={setSearchCategory}
           onAddToCart={addToCart}
           onChangeQuantity={changeQuantity}
           onOpenProduct={setSelectedProduct}
@@ -355,42 +543,82 @@ function MainApp() {
           products={products}
         />
       </View>
+      {selectedMainCategory && (
+        <View style={[styles.screenLayer, styles.screenOnTop]}>
+          <SubcategoriesScreen
+            mainCategory={categories.find((category) => category.id === selectedMainCategory)}
+            categories={categories}
+            onBack={() => setSelectedMainCategory(null)}
+            onOpenCategory={openCategory}
+          />
+        </View>
+      )}
       {selectedCategory && (
         <View style={[styles.screenLayer, styles.screenOnTop]}>
           <CategoryItemsScreen
             products={visibleProducts}
-            searchText={searchText}
+            allProducts={products}
+            categories={categories}
             cart={cart}
-            onSearchChange={setSearchText}
             onBack={handleCategoryBack}
             onAdd={addToCart}
             onChangeQuantity={changeQuantity}
             onOpen={handleOpenProduct}
-            onOpenCart={openCart}
-            cartCount={cartCount}
             categoryName={categories.find((category) => category.id === selectedCategory)?.name ?? 'Products'}
             listRef={categoryListRef}
             onScroll={handleCategoryScroll}
+            sidebarParent={sidebarParent}
+            siblingCategories={siblingCategories}
+            productCounts={productCounts}
+            selectedCategoryId={selectedCategory}
+            onSelectCategory={switchSubcategory}
           />
         </View>
       )}
       {selectedProduct && (
         <View style={[styles.screenLayer, { zIndex: 2 }]}>
-          <ProductDetails product={selectedProduct} onBack={goBackToPreviousPage} onAdd={addToCart} onChangeQuantity={changeQuantity} cart={cart} onOpenCart={openCart} />
+          {/* Keyed by product, so opening a similar product starts the page fresh at the top */}
+          <ProductDetails
+            key={selectedProduct.id}
+            product={selectedProduct}
+            onBack={goBackToPreviousPage}
+            onAdd={addToCart}
+            onChangeQuantity={changeQuantity}
+            cart={cart}
+            products={products}
+            categories={categories}
+            onOpenProduct={setSelectedProduct}
+            onProductsChanged={reloadProducts}
+          />
         </View>
       )}
     </View>
+  ) : !isAuthenticated ? (
+    <SignInRequired
+      title={activeTab === 'orders' ? 'Your orders' : 'Your profile'}
+      message={activeTab === 'orders' ? 'Sign in to see and track your orders.' : 'Sign in to view your account and saved addresses.'}
+      onSignIn={() => setAuthScreen('signin')}
+      onSignUp={() => setAuthScreen('signup')}
+    />
   ) : activeTab === 'orders' ? (
-    <OrdersScreen onBack={() => { setActiveTab('categories'); }} />
+    <OrdersScreen onBack={() => { setActiveTab('home'); }} onReorder={reorder} isAvailable={isProductAvailable} />
   ) : (
-    <ProfileScreen onBack={() => { setActiveTab('categories'); }} />
+    <ProfileScreen
+      onBack={() => { setActiveTab('home'); }}
+      onOpenOrders={() => changeTab('orders')}
+    />
   );
 
+  function closeAuth() {
+    checkoutAfterSignInRef.current = false;
+    setAuthScreen(null);
+  }
+
   if (loading) {
+    // The shape of Home in grey, so the page appears to fill in rather than pop in after a spinner
     return (
-      <SafeAreaView style={[styles.safeArea, styles.centerContent]}>
-        <ActivityIndicator size="large" color="#2E7D32" />
-        <Text style={styles.loadingText}>Loading KrishiCart...</Text>
+      <SafeAreaView style={styles.safeArea} accessibilityLabel="Loading KrishiCart">
+        <HomeSkeleton />
       </SafeAreaView>
     );
   }
@@ -409,22 +637,54 @@ function MainApp() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
-      {checkoutOpen ? (
+      {/* Carries the yellow header up behind the phone's status bar on Home and Categories */}
+      {(activeTab === 'home' || activeTab === 'categories') && atTabRoot && !authScreen && !checkoutOpen && !cartScreenOpen && (
+        <SafeAreaView edges={['top']} pointerEvents="none" style={styles.statusBarHeader} />
+      )}
+      {authScreen ? (
+        <View style={{ flex: 1 }}>
+          <View style={styles.authHeader}>
+            <Pressable onPress={closeAuth} hitSlop={12} accessibilityLabel="Close sign in">
+              <Ionicons name="arrow-back" size={24} color="#173B2B" />
+            </Pressable>
+          </View>
+          {authScreen === 'signin' ? (
+            <SignInScreen onSwitchToSignUp={() => setAuthScreen('signup')} onForgotPassword={() => setAuthScreen('forgot')} />
+          ) : authScreen === 'forgot' ? (
+            <ForgotPasswordScreen onBackToSignIn={() => setAuthScreen('signin')} />
+          ) : (
+            <SignUpScreen onSwitchToSignIn={() => setAuthScreen('signin')} />
+          )}
+        </View>
+      ) : checkoutOpen ? (
         <CheckoutScreen
           cart={cart}
           total={cartTotal}
           orderData={currentOrder}
           onBack={() => { setCheckoutOpen(false); setCartScreenOpen(true); }}
           onOrderComplete={handleOrderComplete}
+          onViewOrders={handleViewOrders}
           onClearCart={clearCart}
         />
       ) : cartScreenOpen ? (
         <CartScreen cart={cart} total={cartTotal} onChangeQuantity={changeQuantity} onBack={() => setCartScreenOpen(false)} onCheckout={openCheckout} />
       ) : (
-        <>
+        // Pictures fly into the cart bar only while it is on screen
+        <FlyToCartProvider targetVisible={atTabRoot}>
           {mainScreen}
-          <BottomNavigation activeTab={activeTab} onChange={changeTab} />
-        </>
+          {/* Category and product pages are full screen; only the tab roots show the bottom bar, with the cart above it */}
+          {atTabRoot && cartCount > 0 && <CartBar count={cartCount} onPress={openCart} />}
+          {atTabRoot && <BottomNavigation activeTab={activeTab} onChange={changeTab} />}
+          {!atTabRoot && addedNotice && (
+            <AddedToCartBar
+              key={addedNotice.key}
+              name={addedNotice.name}
+              aboveProductBar={Boolean(selectedProduct)}
+              onViewCart={() => { setAddedNotice(null); openCart(); }}
+              onDone={() => setAddedNotice(null)}
+            />
+          )}
+        </FlyToCartProvider>
       )}
     </SafeAreaView>
   );
@@ -432,26 +692,250 @@ function MainApp() {
 
 type CategoryItemsScreenProps = {
   products: Product[];
-  searchText: string;
-  cartCount: number;
   cart: CartItem[];
-  onSearchChange: (text: string) => void;
   onBack: () => void;
   onAdd: (product: Product) => void;
   onChangeQuantity: (productId: string, change: number) => void;
   onOpen: (product: Product) => void;
-  onOpenCart: () => void;
   categoryName: string;
+  // The whole catalogue, for the header search
+  allProducts: Product[];
+  categories: Category[];
   listRef: React.RefObject<FlatListType<Product> | null>;
   onScroll: (offset: number) => void;
+  sidebarParent?: Category;
+  siblingCategories: Category[];
+  productCounts: Record<string, number>;
+  selectedCategoryId: string;
+  onSelectCategory: (categoryId: string) => void;
 };
 
-function TopHeader({ cartCount, onOpenCart, searchText, onSearchChange, searchCategory, onCategorySelect, showCategoryDropdown, categories = [] }: { cartCount: number; onOpenCart: () => void; searchText: string; onSearchChange: (text: string) => void; searchCategory: string; onCategorySelect: (categoryId: string) => void; showCategoryDropdown?: boolean; categories?: Category[]; }) {
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const selectedCategoryName = searchCategory === 'all' ? 'All' : categories.find((c) => c.id === searchCategory)?.name || 'All';
+function SubcategorySidebar({ items, productCounts, selectedId, onSelect }: { items: Category[]; productCounts: Record<string, number>; selectedId: string; onSelect: (categoryId: string) => void; }) {
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const itemLayouts = useRef<Record<string, { y: number; height: number }>>({});
+  // Position of the white "tab" highlight behind the selected entry; it springs from entry to entry
+  const highlightTop = useRef(new Animated.Value(0)).current;
+  const highlightHeight = useRef(new Animated.Value(0)).current;
+  const highlightPlaced = useRef(false);
+  const [highlightVisible, setHighlightVisible] = useState(false);
+
+  const moveHighlight = useCallback((animated: boolean) => {
+    const layout = itemLayouts.current[selectedId];
+    if (!layout) return;
+    if (animated && highlightPlaced.current) {
+      Animated.parallel([
+        Animated.spring(highlightTop, { toValue: layout.y, useNativeDriver: false, friction: 8, tension: 70 }),
+        Animated.spring(highlightHeight, { toValue: layout.height, useNativeDriver: false, friction: 8, tension: 70 }),
+      ]).start();
+    } else {
+      highlightTop.setValue(layout.y);
+      highlightHeight.setValue(layout.height);
+      highlightPlaced.current = true;
+      setHighlightVisible(true);
+    }
+    // Keep the selected entry in view, e.g. when the screen opens on a subcategory far down the list
+    scrollRef.current?.scrollTo({ y: Math.max(0, layout.y - 120), animated });
+  }, [selectedId, highlightTop, highlightHeight]);
+
+  useEffect(() => { moveHighlight(true); }, [moveHighlight]);
 
   return (
-    <View style={styles.header}>
+    <ScrollView ref={scrollRef} style={styles.subcategorySidebar} contentContainerStyle={styles.subcategorySidebarContent} showsVerticalScrollIndicator={false}>
+      {highlightVisible && (
+        <Animated.View pointerEvents="none" style={[styles.sidebarHighlight, { top: highlightTop, height: highlightHeight }]}>
+          <View style={styles.sidebarHighlightBar} />
+        </Animated.View>
+      )}
+      {items.map((category) => {
+        const active = category.id === selectedId;
+        const count = productCounts[category.id] ?? 0;
+        return (
+          <Pressable
+            key={category.id}
+            onPress={() => onSelect(category.id)}
+            onLayout={(event) => {
+              const { y, height } = event.nativeEvent.layout;
+              itemLayouts.current[category.id] = { y, height };
+              if (active && !highlightPlaced.current) moveHighlight(false);
+            }}
+            style={({ pressed }) => [styles.sidebarItem, pressed && styles.sidebarItemPressed, count === 0 && !active && styles.sidebarItemEmpty]}
+          >
+            <View style={[styles.sidebarIconSquare, active && styles.sidebarIconSquareActive]}>
+              {category.imageUrl
+                ? <Image source={{ uri: category.imageUrl }} style={styles.categoryImage} resizeMode="cover" />
+                : <Text style={styles.sidebarEmoji}>{category.icon}</Text>}
+            </View>
+            <Text numberOfLines={2} style={[styles.sidebarText, active && styles.sidebarTextActive]}>{category.name}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+// Saved product ids → products, skipping any no longer in the catalogue
+function pickProducts(ids: string[], productsById: Map<string, Product>): Product[] {
+  return ids.map((id) => productsById.get(id)).filter((product): product is Product => Boolean(product));
+}
+
+const ADDED_BAR_MS = 2500;
+
+// Dark bar that slides up after an add: "Added <product>" with a View cart button, then slides away by itself.
+// Only on category and product pages (the tab pages have CartBar); `aboveProductBar` lifts it above the product page's price bar
+function AddedToCartBar({ name, aboveProductBar, onViewCart, onDone }: { name: string; aboveProductBar: boolean; onViewCart: () => void; onDone: () => void }) {
+  const slide = useRef(new Animated.Value(0)).current;
+  // Held in a ref so the parent re-rendering (new onDone each time) doesn't restart the timer
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    const show = Animated.sequence([
+      Animated.spring(slide, { toValue: 1, friction: 7, tension: 90, useNativeDriver }),
+      Animated.delay(ADDED_BAR_MS),
+      Animated.timing(slide, { toValue: 0, duration: 220, easing: Easing.in(Easing.quad), useNativeDriver }),
+    ]);
+    show.start(({ finished }) => { if (finished) onDoneRef.current(); });
+    return () => show.stop();
+  }, [slide]);
+
+  return (
+    <Animated.View
+      style={[styles.addedBar, aboveProductBar && styles.addedBarAboveProductBar, {
+        opacity: slide,
+        transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
+      }]}
+    >
+      <View style={styles.addedBarIcon}>
+        <Ionicons name="checkmark" size={16} color="#173B2B" />
+      </View>
+      <Text numberOfLines={1} style={styles.addedBarText}>Added <Text style={styles.addedBarName}>{name}</Text></Text>
+      <Pressable onPress={onViewCart} hitSlop={8} style={({ pressed }) => [styles.addedBarButton, pressed && { opacity: 0.8 }]}>
+        <Text style={styles.addedBarButtonText}>View cart</Text>
+        <Ionicons name="chevron-forward" size={14} color="#173B2B" />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+// Small gold pill floating just above the bottom tabs while the cart has items: cart icon with an item-count badge
+// and "View cart" with the number of items below it. It slides up when it appears; whenever the count goes up the cart gives a quick shake and the badge pops
+function CartBar({ count, onPress }: { count: number; onPress: () => void }) {
+  const slide = useRef(new Animated.Value(0)).current;
+  const badgeScale = useRef(new Animated.Value(1)).current;
+  const shake = useRef(new Animated.Value(0)).current;
+  const previousCount = useRef(count);
+
+  useEffect(() => {
+    Animated.spring(slide, { toValue: 1, friction: 8, tension: 80, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [slide]);
+
+  // The landing spot for product pictures flying into the cart
+  const flyToCart = useFlyToCart();
+  const setCartTarget = flyToCart?.setCartTarget;
+  const iconRef = useRef<HostInstance>(null);
+  useEffect(() => {
+    setCartTarget?.(iconRef.current);
+    return () => setCartTarget?.(null);
+  }, [setCartTarget]);
+
+  useEffect(() => {
+    if (count > previousCount.current) {
+      const useNativeDriver = Platform.OS !== 'web';
+      badgeScale.setValue(1.4);
+      Animated.spring(badgeScale, { toValue: 1, friction: 4, tension: 160, useNativeDriver }).start();
+      shake.setValue(0);
+      Animated.sequence([
+        Animated.timing(shake, { toValue: 1, duration: 70, useNativeDriver }),
+        Animated.timing(shake, { toValue: -1, duration: 110, useNativeDriver }),
+        Animated.timing(shake, { toValue: 0.5, duration: 90, useNativeDriver }),
+        Animated.timing(shake, { toValue: 0, duration: 70, useNativeDriver }),
+      ]).start();
+    }
+    previousCount.current = count;
+  }, [count, badgeScale, shake]);
+
+  const rotate = shake.interpolate({ inputRange: [-1, 1], outputRange: ['-14deg', '14deg'] });
+
+  return (
+    <Animated.View pointerEvents="box-none" style={[styles.cartBarSlot, { opacity: slide, transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }] }]}>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View cart, ${count} ${count === 1 ? 'item' : 'items'}`} style={({ pressed }) => [styles.cartBar, pressed && styles.cartBarPressed]}>
+        <View ref={iconRef} collapsable={false} style={styles.cartBarIcon}>
+          <Animated.View style={{ transform: [{ rotate }] }}>
+            {/* Same cart as the KrishiCart opening logo */}
+            <MaterialCommunityIcons name="cart" size={28} color="#173B2B" />
+          </Animated.View>
+          <Animated.View style={[styles.cartCountBadge, { transform: [{ scale: badgeScale }] }]}>
+            <Text style={styles.cartCountText}>{count > 99 ? '99+' : count}</Text>
+          </Animated.View>
+        </View>
+        <View>
+          <Text style={styles.cartBarAction}>View cart</Text>
+          <Text style={styles.cartBarItems}>{count} {count === 1 ? 'item' : 'items'}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#173B2B" />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+// Lord Jagannath's simple "o!o" symbol: two big round rings for eyes with the tilak, drawn like a "!", between them
+function JagannathEmblem() {
+  return (
+    <View style={styles.jagannathMark} accessibilityRole="image" accessibilityLabel="Lord Jagannath">
+      <View style={styles.jagannathEye} />
+      <View style={styles.jagannathTilak}>
+        <View style={styles.jagannathTilakLine} />
+        <View style={styles.jagannathTilakDot} />
+      </View>
+      <View style={styles.jagannathEye} />
+    </View>
+  );
+}
+
+// "New here? ₹50 off your first order" on Home, for anyone who may still use the coupon (it's applied in the cart).
+// The gift icon gives a little wiggle every few seconds to catch the eye
+function FirstOrderOfferStrip() {
+  const { eligible } = useCoupon();
+  const wiggle = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    const loop = Animated.loop(Animated.sequence([
+      Animated.delay(2600),
+      Animated.timing(wiggle, { toValue: 1, duration: 90, useNativeDriver }),
+      Animated.timing(wiggle, { toValue: -1, duration: 140, useNativeDriver }),
+      Animated.timing(wiggle, { toValue: 1, duration: 140, useNativeDriver }),
+      Animated.timing(wiggle, { toValue: 0, duration: 90, useNativeDriver }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [wiggle]);
+
+  if (eligible === false) return null;
+
+  return (
+    <View style={styles.offerStrip}>
+      <Animated.View style={[styles.offerIcon, { transform: [{ rotate: wiggle.interpolate({ inputRange: [-1, 1], outputRange: ['-14deg', '14deg'] }) }] }]}>
+        <MaterialCommunityIcons name="gift-outline" size={22} color="#173B2B" />
+      </Animated.View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.offerTitle}>New here? Get ₹{FIRST_ORDER_COUPON.discount} off your first order</Text>
+        <Text style={styles.offerSubtitle}>On orders of ₹{FIRST_ORDER_COUPON.minItemsTotal}+ · apply it in your cart</Text>
+      </View>
+      <View style={styles.offerCode}>
+        <Text style={styles.offerCodeText}>{FIRST_ORDER_COUPON.code}</Text>
+      </View>
+    </View>
+  );
+}
+
+// Logo, profile button and delivery PIN code: the part of the header that scrolls away on Home
+function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
+  const { user } = useAuth();
+
+  return (
+    <>
       <View style={styles.headerRow}>
         <View style={styles.brandBox}>
           <Text style={styles.brandText}>Krishi</Text>
@@ -460,85 +944,163 @@ function TopHeader({ cartCount, onOpenCart, searchText, onSearchChange, searchCa
 
         <View style={{ flex: 1 }} />
 
-        <Pressable onPress={onOpenCart} style={styles.cartBadge}>
-          <Text style={styles.cartIcon}>🛒</Text>
-          {cartCount > 0 && <Text style={styles.cartCount}>{cartCount}</Text>}
+        {/* Centred on the screen rather than in the gap, since the logo is wider than the profile button */}
+        <View pointerEvents="none" style={styles.headerEmblemSlot}>
+          <JagannathEmblem />
+        </View>
+
+        <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
+          <Ionicons name="person-outline" size={26} color="#173B2B" />
         </Pressable>
       </View>
 
-      <View style={styles.searchWrap}>
-        {showCategoryDropdown !== false && (
-          <Pressable onPress={() => setDropdownOpen(!dropdownOpen)} style={styles.searchScope}>
-            <Text style={styles.searchScopeText}>{selectedCategoryName}</Text>
-            <Text style={styles.searchScopeArrow}>▾</Text>
-          </Pressable>
-        )}
-        <View style={styles.searchInputWrap}>
-          <TextInput
-            value={searchText}
-            onChangeText={onSearchChange}
-            placeholder="Search products or categories..."
-            placeholderTextColor="#89968E"
-            style={styles.searchInput}
-          />
-          {searchText.length > 0 && (
-            <Pressable onPress={() => onSearchChange('')} style={styles.searchClear}>
-              <Text style={styles.searchClearText}>×</Text>
-            </Pressable>
-          )}
-        </View>
-        <Pressable style={styles.searchButton}>
-          <Text style={styles.searchButtonText}>🔍</Text>
-        </Pressable>
+      {/* PIN code (once known) and when orders arrive */}
+      <View style={styles.locationRow}>
+        {user?.pinCode ? (
+          <>
+            {/* Line-style location pin: a teardrop (rotated square with one sharp corner) around a dot */}
+            <View style={styles.locationIconSlot}>
+              <View style={styles.locationPin}>
+                <View style={styles.locationPinDot} />
+              </View>
+            </View>
+            <Text style={styles.locationPinCode}>{user.pinCode}</Text>
+            <View style={styles.locationDivider} />
+          </>
+        ) : null}
+        <DeliveryPromiseInline />
       </View>
+    </>
+  );
+}
 
-      {dropdownOpen && (
-        <View style={styles.categoryDropdown}>
-          <Pressable
-            onPress={() => { onCategorySelect('all'); setDropdownOpen(false); }}
-            style={[styles.categoryDropdownItem, searchCategory === 'all' && styles.categoryDropdownItemActive]}
-          >
-            <Text style={styles.categoryDropdownText}>All Categories</Text>
-          </Pressable>
-          {categories.filter((c) => c.id !== 'all').map((category) => (
-            <Pressable
-              key={category.id}
-              onPress={() => { onCategorySelect(category.id); setDropdownOpen(false); }}
-              style={[styles.categoryDropdownItem, searchCategory === category.id && styles.categoryDropdownItemActive]}
-            >
-              <Text style={styles.categoryDropdownIcon}>{category.icon}</Text>
-              <Text style={styles.categoryDropdownText}>{category.name}</Text>
-            </Pressable>
-          ))}
-        </View>
+function SearchBox({ searchText, onSearchChange, placeholder, compact, onFocus, onBlur, onSubmit }: { searchText: string; onSearchChange: (text: string) => void; placeholder?: string; compact?: boolean; onFocus?: () => void; onBlur?: () => void; onSubmit?: () => void; }) {
+  return (
+    <View style={[styles.searchWrap, compact && styles.searchWrapCompact]}>
+      {/* Line-style magnifying glass drawn from a ring and a rotated handle */}
+      <View style={styles.searchIcon}>
+        <View style={styles.searchIconLens} />
+        <View style={styles.searchIconHandle} />
+      </View>
+      <TextInput
+        value={searchText}
+        onChangeText={onSearchChange}
+        placeholder={placeholder}
+        placeholderTextColor="#9AA5A0"
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onSubmitEditing={onSubmit}
+        returnKeyType="search"
+        style={[styles.searchInput, compact && styles.searchInputCompact]}
+      />
+      {searchText.length > 0 && (
+        <Pressable onPress={() => onSearchChange('')} style={styles.searchClear}>
+          <Text style={styles.searchClearText}>×</Text>
+        </Pressable>
       )}
     </View>
   );
 }
 
-function CategoriesScreen({ cartCount, cart, onOpenCart, onOpenCategory, searchText, onSearchChange, searchCategory, onCategorySelect, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { cartCount: number; cart: CartItem[]; onOpenCart: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; searchCategory: string; onCategorySelect: (categoryId: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewType | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
+function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (category: Category) => void; }) {
+  // Group categories into rows of 3
+  const categoryRows: Category[][] = [];
+  for (let i = 0; i < items.length; i += 4) {
+    categoryRows.push(items.slice(i, i + 4));
+  }
+
+  return (
+    <>
+      {categoryRows.map((rowItems, rowIndex) => (
+        <View key={`row-${rowIndex}`} style={styles.categoryGridRow}>
+          {rowItems.map((item) => (
+            <Pressable key={item.id} onPress={() => onPress(item)} style={styles.categoryCard}>
+              <View style={styles.categoryIconCircle}>
+                {item.imageUrl
+                  ? <Image source={{ uri: item.imageUrl }} style={styles.categoryImage} resizeMode="cover" />
+                  : <Text style={styles.categoryEmoji}>{item.icon}</Text>}
+              </View>
+              <Text numberOfLines={2} ellipsizeMode="tail" adjustsFontSizeToFit minimumFontScale={0.7} style={styles.categoryCardTitle}>{item.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ))}
+    </>
+  );
+}
+
+function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; cart: CartItem[]; onOpenProfile: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
   const searchingProducts = searchText.trim().length > 0;
+
+  // Home rails: the biggest current discounts, and the most-sold products from the backend
+  const weeklyDeals = useMemo(
+    () => products.filter((product) => (product.discount ?? 0) > 0).sort((a, b) => (b.discount ?? 0) - (a.discount ?? 0)).slice(0, 10),
+    [products],
+  );
+  const [bestSellers, setBestSellers] = useState<Product[]>([]);
+  // Personal rails from this device, in the order saved (newest first); products no longer in the catalogue drop out
+  const { recentlyViewed, recentSearches, addRecentSearch, clearRecentSearches } = useSavedProducts();
+  // Recent search chips show under the search bar while it is focused and empty
+  const [searchFocused, setSearchFocused] = useState(false);
+  const productsById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
+  const recentProducts = useMemo(() => pickProducts(recentlyViewed, productsById), [recentlyViewed, productsById]);
+  // Promotions managed in the admin dashboard; the built-in defaults show until (or if) they cannot be loaded
+  const [promotions, setPromotions] = useState<HomePromotions>({
+    tickerMessages: TICKER_MESSAGES,
+    topAds: AD_SLIDES,
+    bottomAds: BOTTOM_AD_SLIDES,
+    tiles: AD_TILES,
+    bottomTiles: BOTTOM_AD_TILES,
+    offerTiles: OFFER_AD_TILES,
+  });
+  useEffect(() => {
+    api.getPromotions().then(setPromotions).catch((error) => console.error('Failed to load promotions:', error));
+  }, []);
+  useEffect(() => {
+    api.getBestSellers(10).then(setBestSellers).catch((error) => console.error('Failed to load best sellers:', error));
+  }, []);
+
+  // Header part heights, measured so the content can start below the floating header
+  const showTicker = mode === 'home' && !searchingProducts && promotions.tickerMessages.length > 0;
+  const [brandHeight, setBrandHeight] = useState(0);
+  const [searchHeight, setSearchHeight] = useState(0);
+  const [tickerHeight, setTickerHeight] = useState(0);
+  const headerHeight = brandHeight + searchHeight + (showTicker ? tickerHeight : 0);
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const collapseDistance = Math.max(brandHeight, 1);
+  const headerTranslate = scrollY.interpolate({ inputRange: [0, collapseDistance], outputRange: [0, -brandHeight], extrapolate: 'clamp' });
+  const headerFade = scrollY.interpolate({ inputRange: [0, collapseDistance * 0.7], outputRange: [1, 0], extrapolate: 'clamp' });
+  const handleScroll = useMemo(() => Animated.event(
+    [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+    { useNativeDriver: false, listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => onScroll(event.nativeEvent.contentOffset.y) },
+  ), [scrollY, onScroll]);
 
   const matchingProducts = searchingProducts
     ? products.filter((product) => {
         const searchWords = searchText.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
         const productText = (product.name + ' ' + product.description).toLowerCase();
-        const textMatches = searchWords.every((word) => productText.includes(word));
-        const categoryMatches = searchCategory === 'all' || product.categoryId === searchCategory;
-        return textMatches && categoryMatches;
+        return searchWords.every((word) => productText.includes(word));
       })
     : [];
 
-  // Filter categories dynamically from database (exclude 'all' category)
-  const visibleCategories = categories
-    .filter((category) => category.id !== 'all')
-    .filter((category) => searchText.trim().length === 0 || category.name.toLowerCase().includes(searchText.trim().toLowerCase()));
+  const nameMatches = (category: Category) => searchText.trim().length === 0 || category.name.toLowerCase().includes(searchText.trim().toLowerCase());
 
-  // Group categories into rows of 3
-  const categoryRows: Category[][] = [];
-  for (let i = 0; i < visibleCategories.length; i += 3) {
-    categoryRows.push(visibleCategories.slice(i, i + 3));
-  }
+  // Main categories from database (exclude 'all' category)
+  const mainCategories = categories.filter((category) => category.id !== 'all' && !category.parentId);
+  const subcategoriesOf = (parentId: string) => categories.filter((category) => category.parentId === parentId);
+
+  const visibleMainCategories = mainCategories.filter(nameMatches);
+  const visibleSections = mainCategories
+    .map((main) => ({ main, subcategories: subcategoriesOf(main.id).filter(nameMatches) }))
+    .filter((section) => section.subcategories.length > 0);
+  const hasVisibleCategories = mode === 'home' ? visibleMainCategories.length > 0 : visibleSections.length > 0;
+
+  // A main category with subcategories opens straight onto its first one, with the subcategory column alongside for
+  // switching; one without subcategories opens its products
+  const openMain = (category: Category) => {
+    const [firstSubcategory] = subcategoriesOf(category.id);
+    onOpenCategory(firstSubcategory?.id ?? category.id);
+  };
 
   const getQuantity = (productId: string) => {
     const cartItem = cart.find((item) => item.id === productId);
@@ -547,24 +1109,24 @@ function CategoriesScreen({ cartCount, cart, onOpenCart, onOpenCategory, searchT
 
   return (
     <View style={styles.page}>
-      <TopHeader cartCount={cartCount} onOpenCart={onOpenCart} searchText={searchText} onSearchChange={onSearchChange} searchCategory={searchCategory} onCategorySelect={onCategorySelect} categories={categories} />
-
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={styles.categorySections}
+        contentContainerStyle={[styles.categorySections, { paddingTop: headerHeight + 12 }, cart.length > 0 ? styles.clearOfCartBar : styles.clearOfTabStrip]}
         showsVerticalScrollIndicator={false}
-        onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}
+        onScroll={handleScroll}
         scrollEventThrottle={16}
       >
+        {mode === 'home' && !searchingProducts && <AdCarousel slides={promotions.topAds} />}
+        {mode === 'home' && !searchingProducts && <FirstOrderOfferStrip />}
+
         {searchingProducts && matchingProducts.length > 0 && (
           <View style={styles.categorySection}>
             <View style={styles.searchResultHeader}>
               <Pressable onPress={() => onSearchChange('')} style={styles.backButton}>
-                <Text style={styles.backText}>‹</Text>
+                <BackArrow />
               </Pressable>
               <View style={{ flex: 1 }}>
-                <Text style={styles.sectionTitle}>Products</Text>
-                <Text style={styles.resultCount}>{matchingProducts.length} items found</Text>
+                <Text style={[styles.sectionTitle, styles.headerTitle]}>Products</Text>
               </View>
             </View>
             <View style={styles.productGridWrap}>
@@ -575,36 +1137,130 @@ function CategoriesScreen({ cartCount, cart, onOpenCart, onOpenCategory, searchT
                   quantity={getQuantity(item.id)}
                   onAdd={onAddToCart}
                   onChangeQuantity={onChangeQuantity}
-                  onOpen={onOpenProduct}
+                  // Opening a result counts as a finished search worth remembering
+                  onOpen={(product) => { addRecentSearch(searchText); onOpenProduct(product); }}
+                  compact
                 />
               ))}
             </View>
           </View>
         )}
 
-        {!searchingProducts && visibleCategories.length > 0 && (
+        {!searchingProducts && mode === 'home' && visibleMainCategories.length > 0 && (
           <View style={styles.categorySection}>
-            <Text style={styles.sectionTitle}>All Categories</Text>
-            {categoryRows.map((rowItems, rowIndex) => (
-              <View key={`row-${rowIndex}`} style={styles.categoryGridRow}>
-                {rowItems.map((item) => {
-                  const itemCount = products.filter((product) => product.categoryId === item.id).length;
-                  return (
-                    <Pressable key={item.id} onPress={() => onOpenCategory(item.id)} style={styles.categoryCard}>
-                      <View style={styles.categoryIconCircle}><Text style={styles.categoryEmoji}>{item.icon}</Text></View>
-                      <Text numberOfLines={2} ellipsizeMode="tail" adjustsFontSizeToFit minimumFontScale={0.7} style={styles.categoryCardTitle}>{item.name}</Text>
-                      <Text style={styles.categoryCardCount}>{itemCount} products</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ))}
+            <CategoryGrid items={visibleMainCategories} onPress={openMain} />
           </View>
         )}
 
-        {searchingProducts && matchingProducts.length === 0 && visibleCategories.length === 0 && (
+        {!searchingProducts && mode === 'home' && (
+          <>
+            <ProductRail
+              title="Recently viewed"
+              subtitle="Pick up where you left off"
+              products={recentProducts}
+              cart={cart}
+              onAdd={onAddToCart}
+              onChangeQuantity={onChangeQuantity}
+              onOpen={onOpenProduct}
+            />
+            <ProductRail
+              title="Deals of the Week"
+              subtitle="Biggest discounts, this week only"
+              accessory={<DealsCountdown />}
+              products={weeklyDeals}
+              cart={cart}
+              onAdd={onAddToCart}
+              onChangeQuantity={onChangeQuantity}
+              onOpen={onOpenProduct}
+            />
+            <ProductRail
+              title="Most Selling Products"
+              subtitle="What other customers are buying"
+              products={bestSellers}
+              cart={cart}
+              onAdd={onAddToCart}
+              onChangeQuantity={onChangeQuantity}
+              onOpen={onOpenProduct}
+            />
+            <AdGrid tiles={promotions.offerTiles ?? []} />
+            <AdCarousel slides={promotions.bottomAds} />
+          </>
+        )}
+
+        {!searchingProducts && mode === 'categories' && visibleSections.map(({ main, subcategories }) => (
+          <View key={main.id} style={styles.categorySection}>
+            <Text style={[styles.sectionTitle, styles.categorySectionTitle]}>{main.name}</Text>
+            <CategoryGrid items={subcategories} onPress={(category) => onOpenCategory(category.id)} />
+          </View>
+        ))}
+
+        {searchingProducts && matchingProducts.length === 0 && !hasVisibleCategories && (
           <Text style={styles.emptyText}>No products or categories match your search.</Text>
         )}
+      </ScrollView>
+
+      {/* Floats over the content (which is padded to start below it), so hiding parts of it never resizes the scroll area.
+          Scrolling slides the whole header up by the logo row's height, leaving the search bar pinned at the top,
+          while the running note (Home only) fades out over the same distance.
+          Not rendered at all while a category or product page is open on top, so it can never show through it. */}
+      {!covered && (
+        <Animated.View style={[styles.floatingHeader, { transform: [{ translateY: headerTranslate }] }]}>
+          <Animated.View style={[styles.floatingHeaderBrand, { opacity: headerFade }]} onLayout={(event) => setBrandHeight(event.nativeEvent.layout.height)}>
+            <BrandBar onOpenProfile={onOpenProfile} />
+          </Animated.View>
+          <View style={styles.floatingHeaderSearch} onLayout={(event) => setSearchHeight(event.nativeEvent.layout.height)}>
+            <SearchBox
+              searchText={searchText}
+              onSearchChange={onSearchChange}
+              onFocus={() => setSearchFocused(true)}
+              // Hidden a moment later, so tapping a chip still lands before the chips disappear
+              onBlur={() => setTimeout(() => setSearchFocused(false), 200)}
+              onSubmit={() => addRecentSearch(searchText)}
+            />
+            {searchFocused && !searchingProducts && recentSearches.length > 0 && (
+              <View style={styles.recentSearches}>
+                <View style={styles.recentSearchesHeader}>
+                  <Text style={styles.recentSearchesTitle}>Recent searches</Text>
+                  <Pressable onPress={clearRecentSearches} hitSlop={8}>
+                    <Text style={styles.recentSearchesClear}>Clear</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.recentSearchChips}>
+                  {recentSearches.map((search) => (
+                    <Pressable key={search} onPress={() => onSearchChange(search)} style={({ pressed }) => [styles.recentSearchChip, pressed && { opacity: 0.7 }]}>
+                      <Ionicons name="time-outline" size={13} color="#738078" />
+                      <Text style={styles.recentSearchChipText}>{search}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+          {showTicker && (
+            <Animated.View pointerEvents="none" style={[styles.floatingHeaderTicker, { opacity: headerFade }]} onLayout={(event) => setTickerHeight(event.nativeEvent.layout.height)}>
+              <PromoTicker messages={promotions.tickerMessages} />
+            </Animated.View>
+          )}
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+function SubcategoriesScreen({ mainCategory, categories, onBack, onOpenCategory }: { mainCategory?: Category; categories: Category[]; onBack: () => void; onOpenCategory: (categoryId: string) => void; }) {
+  const subcategories = categories.filter((category) => category.parentId === mainCategory?.id);
+
+  return (
+    <View style={styles.page}>
+      <View style={[styles.detailHeader, styles.subpageHeader]}>
+        <Pressable onPress={onBack} style={styles.backButton}><BackArrow /></Pressable>
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={[styles.sectionTitle, styles.headerTitle]}>{mainCategory?.name}</Text>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.categorySections} showsVerticalScrollIndicator={false}>
+        <CategoryGrid items={subcategories} onPress={(category) => onOpenCategory(category.id)} />
       </ScrollView>
     </View>
   );
@@ -615,98 +1271,89 @@ const CategoryItemsScreen = memo(function CategoryItemsScreen(props: CategoryIte
     const cartItem = props.cart.find((item) => item.id === productId);
     return cartItem ? cartItem.quantity : 0;
   };
+  const showSidebar = props.sidebarParent !== undefined && props.siblingCategories.length > 0;
+
+  // A subcategory holds only a few products, so the search covers the whole main category (every subcategory in the
+  // side column), and falls back to the whole store when nothing there matches. Switching category starts a fresh search
+  const [query, setQuery] = useState('');
+  useEffect(() => setQuery(''), [props.selectedCategoryId]);
+  const search = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return null;
+
+    const categoryById = new Map(props.categories.map((category) => [category.id, category]));
+    // Every typed word must appear in the product's name, description or category name
+    const matches = (product: Product) => {
+      const category = categoryById.get(product.categoryId);
+      const haystack = [product.name, product.description, category?.name].join(' ').toLowerCase();
+      return words.every((word) => haystack.includes(word));
+    };
+
+    const mainCategoryId = props.sidebarParent?.id ?? props.selectedCategoryId;
+    const inMainCategory = (product: Product) => {
+      const category = categoryById.get(product.categoryId);
+      return product.categoryId === mainCategoryId || category?.parentId === mainCategoryId;
+    };
+
+    const local = props.allProducts.filter((product) => inMainCategory(product) && matches(product));
+    if (local.length > 0) return { products: local, everywhere: false };
+    return { products: props.allProducts.filter(matches), everywhere: true };
+  }, [query, props.allProducts, props.categories, props.sidebarParent, props.selectedCategoryId]);
+  const products = search ? search.products : props.products;
+  const mainCategoryName = props.sidebarParent?.name ?? props.categoryName;
 
   return (
     <View style={styles.page}>
-      <TopHeader cartCount={props.cartCount} onOpenCart={props.onOpenCart} searchText={props.searchText} onSearchChange={props.onSearchChange} searchCategory="all" onCategorySelect={() => {}} showCategoryDropdown={false} />
-      <View style={styles.detailHeader}>
-        <Pressable onPress={props.onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>{props.categoryName}</Text>
-          <Text style={styles.resultCount}>{props.products.length} items</Text>
+      <View style={[styles.detailHeader, styles.subpageHeader]}>
+        <Pressable onPress={props.onBack} style={styles.backButton}><BackArrow /></Pressable>
+        {/* Inside a subcategory the header names its main category; the side column shows which subcategory is open */}
+        <Text numberOfLines={2} style={styles.categoryItemsTitle}>{mainCategoryName}</Text>
+        <View style={styles.categoryItemsSearch}>
+          <SearchBox searchText={query} onSearchChange={setQuery} placeholder="Search products" compact />
         </View>
-        <View style={{ width: 36 }} />
       </View>
 
-      <FlatList
-        ref={props.listRef}
-        data={props.products}
-        keyExtractor={(item) => item.id}
-        numColumns={2}
-        columnWrapperStyle={styles.productRow}
-        contentContainerStyle={styles.productList}
-        renderItem={({ item }) => (
-          <ProductCard
-            product={item}
-            quantity={getQuantity(item.id)}
-            onAdd={props.onAdd}
-            onChangeQuantity={props.onChangeQuantity}
-            onOpen={props.onOpen}
+      <View style={styles.categoryItemsBody}>
+        {/* Other subcategories of the same main category, for switching without going back */}
+        {showSidebar && props.sidebarParent && (
+          <SubcategorySidebar
+            items={props.siblingCategories}
+            productCounts={props.productCounts}
+            selectedId={props.selectedCategoryId}
+            onSelect={props.onSelectCategory}
           />
         )}
-        ListEmptyComponent={<Text style={styles.emptyText}>No items match your search.</Text>}
-        onScroll={(event) => props.onScroll(event.nativeEvent.contentOffset.y)}
-        scrollEventThrottle={16}
-      />
+
+        <FlatList
+          ref={props.listRef}
+          style={{ flex: 1 }}
+          data={products}
+          keyExtractor={(item) => item.id}
+          numColumns={2}
+          columnWrapperStyle={showSidebar ? styles.sidebarProductRow : styles.productRow}
+          contentContainerStyle={[styles.productList, showSidebar && styles.sidebarProductList]}
+          renderItem={({ item }) => (
+            <ProductCard
+              product={item}
+              quantity={getQuantity(item.id)}
+              onAdd={props.onAdd}
+              onChangeQuantity={props.onChangeQuantity}
+              onOpen={props.onOpen}
+              fullBleedImage
+              style={styles.gridProductCard}
+            />
+          )}
+          ListHeaderComponent={search?.everywhere && search.products.length > 0
+            ? <Text style={styles.searchScopeNote}>No matches in {mainCategoryName}. Showing results from all categories.</Text>
+            : undefined}
+          ListEmptyComponent={<Text style={styles.emptyText}>{search ? `No products match "${query.trim()}".` : 'No products in this category yet.'}</Text>}
+          onScroll={(event) => props.onScroll(event.nativeEvent.contentOffset.y)}
+          scrollEventThrottle={16}
+        />
+      </View>
     </View>
   );
 });
-
-function CartScreen({ cart, total, onChangeQuantity, onBack, onCheckout }: { cart: CartItem[]; total: number; onChangeQuantity: (id: string, change: number) => void; onBack: () => void; onCheckout: () => void }) {
-  if (cart.length === 0) {
-    return (
-      <View style={[styles.page, styles.centerContent]}>
-        <Pressable onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-        <Text style={styles.emptyEmoji}>🛒</Text>
-        <Text style={styles.sectionTitle}>Your cart is empty</Text>
-        <Text style={styles.mutedText}>Add products from the home screen to see them here.</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.page}>
-      <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-        <Text style={[styles.title, styles.cartTitle]}>Your cart</Text>
-        <View style={{ width: 36 }} />
-      </View>
-      <ScrollView contentContainerStyle={styles.cartList}>
-        {cart.map((item) => (
-          <View key={item.id} style={styles.cartItem}>
-            <View style={styles.cartItemImage}>
-              {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.cartImage} resizeMode="contain" />
-              ) : (
-                <Text style={styles.cartNoImage}>No img</Text>
-              )}
-            </View>
-            <View style={styles.cartItemInfo}>
-              <Text style={styles.cartItemName}>{item.name}</Text>
-              <Text style={styles.unit}>{item.unit}</Text>
-              <Text style={styles.price}>₹{item.price}</Text>
-            </View>
-            <View style={styles.quantityControl}>
-              <Pressable onPress={() => onChangeQuantity(item.id, -1)} style={styles.quantityButton}><Text style={styles.quantityButtonText}>−</Text></Pressable>
-              <Text style={styles.quantity}>{item.quantity}</Text>
-              <Pressable onPress={() => onChangeQuantity(item.id, 1)} style={styles.quantityButton}><Text style={styles.quantityButtonText}>+</Text></Pressable>
-            </View>
-          </View>
-        ))}
-      </ScrollView>
-
-      <View style={styles.checkoutPanel}>
-        <View style={styles.totalRow}>
-          <Text style={styles.mutedText}>Total</Text>
-          <Text style={styles.total}>₹{total}</Text>
-        </View>
-        <Pressable onPress={onCheckout} style={styles.checkoutButton}>
-          <Text style={styles.checkoutText}>Proceed to checkout</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
 
 type UPIApp = {
   id: string;
@@ -723,18 +1370,29 @@ const UPI_APPS: UPIApp[] = [
   { id: 'bhim', name: 'BHIM', icon: '🟠', packageName: 'in.org.npci.upiapp', scheme: 'upi' },
 ];
 
-function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onClearCart }: {
+function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onViewOrders, onClearCart }: {
   cart: CartItem[];
   total: number;
   orderData: CreateOrderResponse | null;
   onBack: () => void;
   onOrderComplete: () => void;
+  onViewOrders: () => void;
   onClearCart: () => void;
 }) {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [loading, setLoading] = useState(false);
+  // `total` is the items at selling price; the server adds the same delivery fee and takes off the same coupon
+  // discount in the order it creates
+  const deliveryFee = deliveryFeeFor(total);
+  const coupon = useCoupon();
+  const couponDiscount = coupon.applied && coupon.eligible !== false ? firstOrderDiscountFor(total) : 0;
+  const referralBonus = referralBonusFor(total, couponDiscount, coupon.referralBonus);
+  const creditUsed = creditUsableFor(coupon.creditBalance, total + deliveryFee - couponDiscount - referralBonus);
+  const toPay = total + deliveryFee - couponDiscount - referralBonus - creditUsed;
   const [paymentStep, setPaymentStep] = useState<'review' | 'address' | 'selectPayment' | 'creating' | 'payment' | 'submitted' | 'success'>('review');
   const [order, setOrder] = useState<CreateOrderResponse | null>(orderData);
+  // UPI payment details; null for cash on delivery, whose orders never reach the payment screens
+  const payment = order?.payment ?? null;
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'COD'>('UPI');
   const [selectedUPIApp, setSelectedUPIApp] = useState<string | null>(null);
 
@@ -747,12 +1405,12 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
 
   // Fetch saved addresses when component mounts
   useEffect(() => {
-    if (user) {
-      api.getSavedAddresses(user.id)
+    if (user && token) {
+      api.getSavedAddresses(token, user.id)
         .then(setSavedAddresses)
         .catch(console.error);
     }
-  }, [user]);
+  }, [user, token]);
 
   const handleProceedToAddress = () => {
     setPaymentStep('address');
@@ -775,7 +1433,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
   };
 
   const handlePlaceOrder = async () => {
-    if (!user) {
+    if (!user || !token) {
       Alert.alert('Error', 'Please sign in to place an order');
       return;
     }
@@ -784,47 +1442,55 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
     setLoading(true);
 
     try {
+      // Only what and how many: the server prices the order from the catalogue
       const orderItems = cart.map(item => ({
         productId: item.id,
-        productName: item.name,
-        productImage: item.imageUrl,
         quantity: item.quantity,
-        price: item.price,
-        unit: item.unit,
       }));
 
-      const result = await api.createOrder({
-        userId: user.id,
+      const result = await api.createOrder(token, {
         userName: deliveryName,
         userMobile: deliveryMobile,
         deliveryAddress: deliveryAddress,
         pinCode: deliveryPinCode,
-        totalAmount: total,
         paymentMethod: selectedPaymentMethod,
         items: orderItems,
+        couponCode: couponDiscount > 0 ? FIRST_ORDER_COUPON.code : undefined,
       });
 
       setOrder(result);
+      // The order exists on the server now, so the cart must be emptied for both payment methods
+      onClearCart();
+      // Used up: no longer the first order, and the credit balance has gone down
+      if (couponDiscount > 0) coupon.setApplied(false);
+      if (couponDiscount > 0 || referralBonus > 0 || creditUsed > 0) coupon.refresh();
 
       if (selectedPaymentMethod === 'COD') {
         setPaymentStep('success');
-        onClearCart();
       } else {
         setPaymentStep('payment');
       }
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to create order');
       setPaymentStep('selectPayment');
+      // The server may have refused the coupon or changed the credit (e.g. an order was placed elsewhere); check again
+      if (couponDiscount > 0 || referralBonus > 0 || creditUsed > 0) coupon.refresh();
     } finally {
       setLoading(false);
     }
   };
 
+  // The server now has the payment as submitted; mirror that so the receipt shows it
+  const markSubmitted = () => {
+    setOrder((current) => current && { ...current, order: { ...current.order, paymentStatus: 'submitted' } });
+  };
+
   const handleOpenUPI = async (appId?: string) => {
-    if (!order?.payment.upiLink) return;
+    if (!order || !payment?.upiLink || !token) return;
+    const orderId = order.order.id;
 
     try {
-      let upiLink = order.payment.upiLink;
+      let upiLink = payment.upiLink;
 
       // If a specific app is selected, try to use its scheme
       if (appId && Platform.OS !== 'web') {
@@ -838,14 +1504,16 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
       const supported = await Linking.canOpenURL(upiLink);
       if (supported) {
         await Linking.openURL(upiLink);
-        await api.markPaymentSubmitted(order.order.id);
+        await api.markPaymentSubmitted(token, orderId);
+        markSubmitted();
         setPaymentStep('submitted');
       } else {
         // Fallback to generic UPI link
-        const genericSupported = await Linking.canOpenURL(order.payment.upiLink);
+        const genericSupported = await Linking.canOpenURL(payment.upiLink);
         if (genericSupported) {
-          await Linking.openURL(order.payment.upiLink);
-          await api.markPaymentSubmitted(order.order.id);
+          await Linking.openURL(payment.upiLink);
+          await api.markPaymentSubmitted(token, orderId);
+          markSubmitted();
           setPaymentStep('submitted');
         } else {
           Alert.alert(
@@ -862,32 +1530,10 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
 
   const handlePaymentDone = () => {
     setPaymentStep('success');
-    onClearCart();
   };
 
-  if (paymentStep === 'success') {
-    const isCOD = selectedPaymentMethod === 'COD';
-    return (
-      <View style={[styles.page, styles.centerContent]}>
-        <Text style={{ fontSize: 64, marginBottom: 20 }}>{isCOD ? '📦' : '✓'}</Text>
-        <Text style={styles.sectionTitle}>Order Placed!</Text>
-        <Text style={[styles.mutedText, { textAlign: 'center', marginTop: 8 }]}>
-          Order #{order?.order.id} has been placed successfully.
-        </Text>
-        <Text style={[styles.mutedText, { textAlign: 'center', marginTop: 4 }]}>
-          {isCOD
-            ? 'Pay ₹' + total + ' when your order is delivered.'
-            : "We'll verify your payment and confirm your order shortly."
-          }
-        </Text>
-        <Pressable
-          onPress={onOrderComplete}
-          style={[styles.checkoutButton, { marginTop: 32, paddingHorizontal: 40 }]}
-        >
-          <Text style={styles.checkoutText}>Continue Shopping</Text>
-        </Pressable>
-      </View>
-    );
+  if (paymentStep === 'success' && order) {
+    return <OrderConfirmationScreen order={order.order} onViewOrders={onViewOrders} onContinueShopping={onOrderComplete} />;
   }
 
   if (paymentStep === 'submitted') {
@@ -901,9 +1547,9 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
 
         <View style={checkoutStyles.paymentInfo}>
           <Text style={checkoutStyles.paymentLabel}>Amount to Pay</Text>
-          <Text style={checkoutStyles.paymentAmount}>₹{order?.payment.amount}</Text>
+          <Text style={checkoutStyles.paymentAmount}>₹{payment?.amount}</Text>
           <Text style={[styles.mutedText, { marginTop: 8 }]}>
-            Transaction Note: {order?.payment.transactionNote}
+            Transaction Note: {payment?.transactionNote}
           </Text>
         </View>
 
@@ -918,18 +1564,18 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
     );
   }
 
-  if (paymentStep === 'payment' && order) {
+  if (paymentStep === 'payment' && order && payment) {
     return (
       <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.detailHeader}>
-          <Pressable onPress={() => setPaymentStep('selectPayment')} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
+          <Pressable onPress={onOrderComplete} style={styles.backButton}><BackArrow /></Pressable>
           <Text style={styles.title}>Pay with UPI</Text>
           <View style={{ width: 36 }} />
         </View>
 
         <View style={checkoutStyles.orderCard}>
           <Text style={checkoutStyles.orderTitle}>Order #{order.order.id}</Text>
-          <Text style={styles.mutedText}>{order.order.items.length} items • ₹{order.payment.amount}</Text>
+          <Text style={styles.mutedText}>{order.order.items.length} items • ₹{payment.amount}</Text>
         </View>
 
         <View style={checkoutStyles.paymentCard}>
@@ -940,10 +1586,10 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
           </Text>
 
           <View style={checkoutStyles.upiIdBox}>
-            <Text style={checkoutStyles.upiIdText}>{order.payment.upiId}</Text>
+            <Text style={checkoutStyles.upiIdText}>{payment.upiId}</Text>
             <Pressable
               onPress={async () => {
-                await Clipboard.setStringAsync(order.payment.upiId);
+                await Clipboard.setStringAsync(payment.upiId);
                 Alert.alert('Copied!', 'UPI ID copied to clipboard');
               }}
               style={checkoutStyles.copyButton}
@@ -954,15 +1600,15 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
 
           <View style={checkoutStyles.amountBox}>
             <Text style={checkoutStyles.amountLabel}>Amount to Pay</Text>
-            <Text style={checkoutStyles.amountValue}>₹{order.payment.amount}</Text>
+            <Text style={checkoutStyles.amountValue}>₹{payment.amount}</Text>
           </View>
 
           <View style={checkoutStyles.instructionsBox}>
             <Text style={checkoutStyles.instructionsTitle}>Steps:</Text>
             <Text style={checkoutStyles.instructionStep}>1. Open GPay / PhonePe / Paytm</Text>
             <Text style={checkoutStyles.instructionStep}>2. Tap "Send Money" or "Pay"</Text>
-            <Text style={checkoutStyles.instructionStep}>3. Enter UPI ID: {order.payment.upiId}</Text>
-            <Text style={checkoutStyles.instructionStep}>4. Enter amount: ₹{order.payment.amount}</Text>
+            <Text style={checkoutStyles.instructionStep}>3. Enter UPI ID: {payment.upiId}</Text>
+            <Text style={checkoutStyles.instructionStep}>4. Enter amount: ₹{payment.amount}</Text>
             <Text style={checkoutStyles.instructionStep}>5. Complete payment</Text>
           </View>
 
@@ -1001,7 +1647,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
     return (
       <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.detailHeader}>
-          <Pressable onPress={() => setPaymentStep('review')} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
+          <Pressable onPress={() => setPaymentStep('review')} style={styles.backButton}><BackArrow /></Pressable>
           <Text style={styles.title}>Delivery Address</Text>
           <View style={{ width: 36 }} />
         </View>
@@ -1118,7 +1764,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
     return (
       <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.detailHeader}>
-          <Pressable onPress={() => setPaymentStep('address')} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
+          <Pressable onPress={() => setPaymentStep('address')} style={styles.backButton}><BackArrow /></Pressable>
           <Text style={styles.title}>Payment Method</Text>
           <View style={{ width: 36 }} />
         </View>
@@ -1174,11 +1820,29 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
           </View>
           <View style={checkoutStyles.totalRow}>
             <Text style={styles.mutedText}>Delivery</Text>
-            <Text style={{ color: '#2E7D32', fontWeight: '600' }}>FREE</Text>
+            <Text style={deliveryFee > 0 ? checkoutStyles.totalValue : { color: '#2E7D32', fontWeight: '400' }}>{deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}</Text>
           </View>
+          {couponDiscount > 0 && (
+            <View style={checkoutStyles.totalRow}>
+              <Text style={styles.mutedText}>Coupon ({FIRST_ORDER_COUPON.code})</Text>
+              <Text style={{ color: '#2E7D32', fontWeight: '700' }}>− ₹{couponDiscount}</Text>
+            </View>
+          )}
+          {referralBonus > 0 && (
+            <View style={checkoutStyles.totalRow}>
+              <Text style={styles.mutedText}>Referral bonus</Text>
+              <Text style={{ color: '#2E7D32', fontWeight: '700' }}>− ₹{referralBonus}</Text>
+            </View>
+          )}
+          {creditUsed > 0 && (
+            <View style={checkoutStyles.totalRow}>
+              <Text style={styles.mutedText}>Krishi credit</Text>
+              <Text style={{ color: '#2E7D32', fontWeight: '700' }}>− ₹{creditUsed}</Text>
+            </View>
+          )}
           <View style={[checkoutStyles.totalRow, { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E0E0E0' }]}>
             <Text style={checkoutStyles.grandTotalLabel}>Total to Pay</Text>
-            <Text style={checkoutStyles.grandTotal}>₹{total}</Text>
+            <Text style={checkoutStyles.grandTotal}>₹{toPay}</Text>
           </View>
         </View>
 
@@ -1202,7 +1866,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
   return (
     <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
+        <Pressable onPress={onBack} style={styles.backButton}><BackArrow /></Pressable>
         <Text style={styles.title}>Checkout</Text>
         <View style={{ width: 36 }} />
       </View>
@@ -1222,7 +1886,7 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
               <Text style={checkoutStyles.orderItemName}>{item.name}</Text>
               <Text style={styles.mutedText}>{item.unit} × {item.quantity}</Text>
             </View>
-            <Text style={checkoutStyles.orderItemPrice}>₹{item.price * item.quantity}</Text>
+            <Text style={checkoutStyles.orderItemPrice}>₹{sellingPrice(item) * item.quantity}</Text>
           </View>
         ))}
       </View>
@@ -1234,11 +1898,29 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
         </View>
         <View style={checkoutStyles.totalRow}>
           <Text style={styles.mutedText}>Delivery</Text>
-          <Text style={{ color: '#2E7D32', fontWeight: '600' }}>FREE</Text>
+          <Text style={deliveryFee > 0 ? checkoutStyles.totalValue : { color: '#2E7D32', fontWeight: '400' }}>{deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}</Text>
         </View>
+        {couponDiscount > 0 && (
+          <View style={checkoutStyles.totalRow}>
+            <Text style={styles.mutedText}>Coupon ({FIRST_ORDER_COUPON.code})</Text>
+            <Text style={{ color: '#2E7D32', fontWeight: '700' }}>− ₹{couponDiscount}</Text>
+          </View>
+        )}
+        {referralBonus > 0 && (
+          <View style={checkoutStyles.totalRow}>
+            <Text style={styles.mutedText}>Referral bonus</Text>
+            <Text style={{ color: '#2E7D32', fontWeight: '700' }}>− ₹{referralBonus}</Text>
+          </View>
+        )}
+        {creditUsed > 0 && (
+          <View style={checkoutStyles.totalRow}>
+            <Text style={styles.mutedText}>Krishi credit</Text>
+            <Text style={{ color: '#2E7D32', fontWeight: '700' }}>− ₹{creditUsed}</Text>
+          </View>
+        )}
         <View style={[checkoutStyles.totalRow, { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E0E0E0' }]}>
           <Text style={checkoutStyles.grandTotalLabel}>Total</Text>
-          <Text style={checkoutStyles.grandTotal}>₹{total}</Text>
+          <Text style={checkoutStyles.grandTotal}>₹{toPay}</Text>
         </View>
       </View>
 
@@ -1254,81 +1936,107 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onCle
 
 const checkoutStyles = StyleSheet.create({
   section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#173B2B', marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '400', color: '#173B2B', marginBottom: 12 },
   addressCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16 },
-  addressName: { fontSize: 16, fontWeight: '700', color: '#173B2B' },
+  addressName: { fontSize: 16, fontWeight: '400', color: '#173B2B' },
   addressText: { fontSize: 14, color: '#5F6F66', marginTop: 4 },
   orderItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 12, marginBottom: 8 },
-  orderItemImage: { width: 48, height: 48, borderRadius: 8, backgroundColor: '#F5F5F5', alignItems: 'center', justifyContent: 'center' },
-  orderItemName: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
-  orderItemPrice: { fontSize: 15, fontWeight: '700', color: '#173B2B' },
+  orderItemImage: { width: 48, height: 48, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E8EDF2', alignItems: 'center', justifyContent: 'center' },
+  orderItemName: { fontSize: 14, fontWeight: '400', color: '#173B2B' },
+  orderItemPrice: { fontSize: 15, fontWeight: '400', color: '#173B2B' },
   paymentMethodCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#2E7D32' },
-  paymentMethodName: { fontSize: 15, fontWeight: '600', color: '#173B2B' },
+  paymentMethodName: { fontSize: 15, fontWeight: '400', color: '#173B2B' },
   totalSection: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, marginBottom: 24 },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   totalValue: { fontSize: 15, color: '#173B2B' },
-  grandTotalLabel: { fontSize: 18, fontWeight: '700', color: '#173B2B' },
-  grandTotal: { fontSize: 22, fontWeight: '800', color: '#173B2B' },
+  grandTotalLabel: { fontSize: 18, fontWeight: '400', color: '#173B2B' },
+  grandTotal: { fontSize: 22, fontWeight: '400', color: '#173B2B' },
   orderCard: { backgroundColor: '#E8F5E9', borderRadius: 12, padding: 16, marginBottom: 24 },
-  orderTitle: { fontSize: 18, fontWeight: '700', color: '#173B2B' },
+  orderTitle: { fontSize: 18, fontWeight: '400', color: '#173B2B' },
   paymentCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20 },
-  cardTitle: { fontSize: 18, fontWeight: '700', color: '#173B2B', marginBottom: 16 },
+  cardTitle: { fontSize: 18, fontWeight: '400', color: '#173B2B', marginBottom: 16 },
   upiDetails: { backgroundColor: '#F8F8F8', borderRadius: 12, padding: 16, marginBottom: 20 },
   upiRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
   upiLabel: { fontSize: 13, color: '#738078' },
-  upiValue: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
-  upiAmount: { fontSize: 20, fontWeight: '800', color: '#173B2B' },
+  upiValue: { fontSize: 14, fontWeight: '400', color: '#173B2B' },
+  upiAmount: { fontSize: 20, fontWeight: '400', color: '#173B2B' },
   upiButton: { backgroundColor: '#5F259F', borderRadius: 12, paddingVertical: 16, alignItems: 'center' },
-  upiButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  upiButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '400' },
   paymentInfo: { backgroundColor: '#F8F8F8', borderRadius: 12, padding: 20, marginTop: 24, alignItems: 'center', width: '100%' },
   paymentLabel: { fontSize: 14, color: '#738078' },
-  paymentAmount: { fontSize: 32, fontWeight: '800', color: '#173B2B', marginTop: 8 },
+  paymentAmount: { fontSize: 32, fontWeight: '400', color: '#173B2B', marginTop: 8 },
   secondaryButton: { backgroundColor: '#FFFFFF', borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#E0E0E0', width: '100%' },
-  secondaryButtonText: { color: '#173B2B', fontSize: 15, fontWeight: '600' },
+  secondaryButtonText: { color: '#173B2B', fontSize: 15, fontWeight: '400' },
   // Payment options
   paymentOptionCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, marginBottom: 12, borderWidth: 2, borderColor: '#E0E0E0' },
   paymentOptionSelected: { borderColor: '#2E7D32', backgroundColor: '#F0FFF4' },
   paymentOptionIcon: { fontSize: 28 },
-  paymentOptionName: { fontSize: 16, fontWeight: '700', color: '#173B2B' },
+  paymentOptionName: { fontSize: 16, fontWeight: '400', color: '#173B2B' },
   checkCircle: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#2E7D32', alignItems: 'center', justifyContent: 'center' },
-  checkMark: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  checkMark: { color: '#FFFFFF', fontSize: 14, fontWeight: '400' },
   // UPI Apps Grid
   upiAppsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 20 },
   upiAppCard: { width: '48%', backgroundColor: '#F8F8F8', borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 12 },
   upiAppIcon: { fontSize: 32, marginBottom: 8 },
-  upiAppName: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
+  upiAppName: { fontSize: 14, fontWeight: '400', color: '#173B2B' },
   // Divider
   divider: { flexDirection: 'row', alignItems: 'center', marginVertical: 16 },
   dividerLine: { flex: 1, height: 1, backgroundColor: '#E0E0E0' },
-  dividerText: { paddingHorizontal: 16, color: '#738078', fontSize: 12, fontWeight: '600' },
+  dividerText: { paddingHorizontal: 16, color: '#738078', fontSize: 12, fontWeight: '400' },
   // Input styles
   inputGroup: { marginBottom: 16 },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: '#173B2B', marginBottom: 8 },
+  inputLabel: { fontSize: 14, fontWeight: '400', color: '#173B2B', marginBottom: 8 },
   input: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, fontSize: 16, color: '#173B2B', borderWidth: 1, borderColor: '#E0E0E0' },
   // Saved address styles
   savedAddressCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E8F5E9', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#2E7D32' },
-  savedAddressName: { fontSize: 16, fontWeight: '700', color: '#173B2B', marginBottom: 4 },
+  savedAddressName: { fontSize: 16, fontWeight: '400', color: '#173B2B', marginBottom: 4 },
   savedAddressText: { fontSize: 13, color: '#5F6F66', marginTop: 2 },
   useButtonSmall: { backgroundColor: '#2E7D32', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-  useButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  useButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '400' },
   addressTag: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 8 },
-  addressTagText: { color: '#2E7D32', fontSize: 10, fontWeight: '700' },
+  addressTagText: { color: '#2E7D32', fontSize: 10, fontWeight: '400' },
   // Manual payment styles
   upiIdBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F8FF', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 2, borderColor: '#2E7D32', borderStyle: 'dashed' },
-  upiIdText: { flex: 1, fontSize: 18, fontWeight: '700', color: '#173B2B', textAlign: 'center' },
+  upiIdText: { flex: 1, fontSize: 18, fontWeight: '400', color: '#173B2B', textAlign: 'center' },
   copyButton: { backgroundColor: '#2E7D32', borderRadius: 8, paddingHorizontal: 16, paddingVertical: 8 },
-  copyButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  copyButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '400' },
   amountBox: { backgroundColor: '#E8F5E9', borderRadius: 12, padding: 20, alignItems: 'center', marginBottom: 20 },
   amountLabel: { fontSize: 14, color: '#738078', marginBottom: 4 },
-  amountValue: { fontSize: 36, fontWeight: '800', color: '#173B2B' },
+  amountValue: { fontSize: 36, fontWeight: '400', color: '#173B2B' },
   instructionsBox: { backgroundColor: '#FFF9E6', borderRadius: 12, padding: 16, marginBottom: 20 },
-  instructionsTitle: { fontSize: 14, fontWeight: '700', color: '#173B2B', marginBottom: 8 },
+  instructionsTitle: { fontSize: 14, fontWeight: '400', color: '#173B2B', marginBottom: 8 },
   instructionStep: { fontSize: 13, color: '#5F6F66', marginBottom: 4, paddingLeft: 4 },
 });
 
 type VariantGroups = Record<string, string[]>;
 
-function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, onOpenCart }: { product: Product; onBack: () => void; onAdd: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; cart: CartItem[]; onOpenCart: () => void }) {
+const MAX_SIMILAR = 10;
+
+// Other products from the same subcategory first, then the rest of its main category; best rated first within each
+function similarProducts(product: Product, products: Product[], categories: Category[]): Product[] {
+  const parentOf = (categoryId: string) => categories.find((category) => category.id === categoryId)?.parentId ?? categoryId;
+  const mainCategoryId = parentOf(product.categoryId);
+  const byRating = (a: Product, b: Product) => Number(b.rating ?? 0) - Number(a.rating ?? 0);
+  const others = products.filter((other) => other.id !== product.id);
+  const sameSubcategory = others.filter((other) => other.categoryId === product.categoryId).sort(byRating);
+  const sameMainCategory = others.filter((other) => other.categoryId !== product.categoryId && parentOf(other.categoryId) === mainCategoryId).sort(byRating);
+  return [...sameSubcategory, ...sameMainCategory].slice(0, MAX_SIMILAR);
+}
+
+// Opens the phone's share sheet (WhatsApp, SMS, ...); browsers without one get the text copied instead
+async function shareProduct(product: Product) {
+  const discount = product.discount ? ` (${product.discount}% OFF)` : '';
+  const message = `${product.name}${product.unit ? ` – ${product.unit}` : ''} for ₹${sellingPrice(product)}${discount} on KrishiCart`;
+  try {
+    await Share.share({ message, title: product.name });
+  } catch {
+    await Clipboard.setStringAsync(message);
+    if (Platform.OS === 'web') window.alert('Product details copied. Paste them anywhere to share.');
+    else Alert.alert('Copied', 'Product details copied. Paste them anywhere to share.');
+  }
+}
+
+function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, products, categories, onOpenProduct, onProductsChanged }: { product: Product; onBack: () => void; onAdd: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; cart: CartItem[]; products: Product[]; categories: Category[]; onOpenProduct: (product: Product) => void; onProductsChanged: () => void }) {
   const [images, setImages] = useState<ProductImage[]>([]);
   const [loading, setLoading] = useState(true);
   const [fullProduct, setFullProduct] = useState<Product | null>(null);
@@ -1374,7 +2082,8 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, onOpen
   const variantEntries = Object.entries(variantGroups);
   const hasVariants = variantEntries.length > 0;
   const hasDiscount = Boolean(product.discount && product.discount > 0);
-  const originalPrice = hasDiscount ? Math.round(product.price / (1 - product.discount / 100)) : product.price;
+  const originalPrice = product.price;
+  const price = sellingPrice(product);
 
   const selectedSummary = Object.values(selectedVariants).filter(Boolean).join(', ');
 
@@ -1384,66 +2093,98 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, onOpen
 
   const cartItem = cart.find(item => item.id === product.id);
   const quantity = cartItem ? cartItem.quantity : 0;
+  const similar = useMemo(() => similarProducts(product, products, categories), [product, products, categories]);
+  // The freshly fetched product carries the latest rating; a new review refreshes it here and on every card
+  const rated = fullProduct ?? product;
+  const refreshRating = () => {
+    api.getProduct(product.id).then(setFullProduct).catch(() => {});
+    onProductsChanged();
+  };
 
+  // The price and add bar sits outside the scroll view, so it stays pinned to the bottom while the details scroll
   return (
-    <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 120 }}>
-      <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-        <Text style={styles.title}>Product details</Text>
-        <Pressable onPress={onOpenCart}><Text style={styles.cartIcon}>🛒</Text></Pressable>
-      </View>
-
-      {loading ? (
-        <View style={styles.detailImage}>
-          <ActivityIndicator size="large" color="#173B2B" />
-        </View>
-      ) : (
-        <ImageCarousel images={images} mainImageUrl={product.imageUrl} />
-      )}
-
-      <View style={styles.detailContent}>
-        <Text style={styles.detailName}>{product.name}</Text>
-        <Text style={styles.unit}>{product.unit}</Text>
-
-        <View style={styles.priceRow}>
-          <Text style={styles.detailPrice}>₹{product.price}</Text>
-          {hasDiscount && (
-            <>
-              <Text style={styles.originalPrice}>₹{originalPrice}</Text>
-              <View style={styles.discountBadgeSmall}>
-                <Text style={styles.discountTextSmall}>{product.discount}% OFF</Text>
-              </View>
-            </>
-          )}
+    <View style={styles.detailScreen}>
+      <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: 20 }}>
+        <View style={[styles.detailHeader, styles.subpageHeader]}>
+          <Pressable onPress={onBack} style={styles.backButton}><BackArrow /></Pressable>
+          <Text style={[styles.title, { flex: 1, marginLeft: 12 }]}>Product details</Text>
+          <Pressable
+            onPress={() => shareProduct(product)}
+            accessibilityLabel="Share product"
+            style={({ pressed }) => [styles.backButton, pressed && { transform: [{ scale: 0.9 }] }]}
+          >
+            <Ionicons name="share-social-outline" size={20} color="#173B2B" />
+          </Pressable>
         </View>
 
-        <Text style={styles.detailRating}>★ {product.rating} rating</Text>
+        {loading ? (
+          <Skeleton height={280} radius={16} style={styles.detailImageSkeleton} />
+        ) : (
+          <ImageCarousel images={images} mainImageUrl={product.imageUrl} />
+        )}
 
-        {variantEntries.map(([groupName, options]) => (
-          <View key={groupName} style={styles.variantSection}>
-            <Text style={styles.variantSectionTitle}>{groupName}</Text>
-            <View style={styles.variantOptions}>
-              {options.map((option) => (
-                <Pressable
-                  key={option}
-                  onPress={() => selectVariant(groupName, option)}
-                  style={[
-                    styles.variantOption,
-                    selectedVariants[groupName] === option && styles.variantOptionSelected
-                  ]}
-                >
-                  <Text style={[
-                    styles.variantOptionText,
-                    selectedVariants[groupName] === option && styles.variantOptionTextSelected
-                  ]}>{option}</Text>
-                </Pressable>
-              ))}
-            </View>
+        <View style={styles.detailContent}>
+          <Text style={styles.detailName}>{product.name}</Text>
+          <Text style={styles.unit}>{product.unit}</Text>
+
+          <View style={styles.priceRow}>
+            <Text style={styles.detailPrice}>₹{price}</Text>
+            {hasDiscount && (
+              <>
+                <Text style={styles.originalPrice}>₹{originalPrice}</Text>
+                <View style={styles.discountBadgeSmall}>
+                  <Text style={styles.discountTextSmall}>{product.discount}% OFF</Text>
+                </View>
+              </>
+            )}
           </View>
-        ))}
 
-        <Text style={styles.description}>{product.description}</Text>
-      </View>
+          <Text style={styles.detailRating}>
+            ★ {rated.rating} rating{rated.reviewCount ? ` · ${rated.reviewCount} ${rated.reviewCount === 1 ? 'review' : 'reviews'}` : ''}
+          </Text>
+          {isLowStock(product) && <Text style={styles.detailLowStock}>Hurry, only {product.stock} left in stock</Text>}
+          <DeliveryPromiseLine style={styles.detailDeliveryPromise} />
+
+          {variantEntries.map(([groupName, options]) => (
+            <View key={groupName} style={styles.variantSection}>
+              <Text style={styles.variantSectionTitle}>{groupName}</Text>
+              <View style={styles.variantOptions}>
+                {options.map((option) => (
+                  <Pressable
+                    key={option}
+                    onPress={() => selectVariant(groupName, option)}
+                    style={[
+                      styles.variantOption,
+                      selectedVariants[groupName] === option && styles.variantOptionSelected
+                    ]}
+                  >
+                    <Text style={[
+                      styles.variantOptionText,
+                      selectedVariants[groupName] === option && styles.variantOptionTextSelected
+                    ]}>{option}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ))}
+
+          <Text style={styles.description}>{product.description}</Text>
+
+          <ReviewsSection productId={product.id} onReviewSaved={refreshRating} />
+
+          <View style={styles.similarSection}>
+            <ProductRail
+              title="Similar products"
+              subtitle="More from this category"
+              products={similar}
+              cart={cart}
+              onAdd={onAdd}
+              onChangeQuantity={onChangeQuantity}
+              onOpen={onOpenProduct}
+            />
+          </View>
+        </View>
+      </ScrollView>
 
       <View style={styles.detailFooterFixed}>
         <View style={styles.footerLeft}>
@@ -1451,7 +2192,7 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, onOpen
             <Text style={styles.selectedSummary}>{selectedSummary}</Text>
           )}
           <View style={styles.footerPriceRow}>
-            <Text style={styles.footerPrice}>₹{product.price}</Text>
+            <Text style={styles.footerPrice}>₹{price}</Text>
             {hasDiscount && (
               <>
                 <Text style={styles.footerOriginalPrice}>₹{originalPrice}</Text>
@@ -1463,188 +2204,75 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, onOpen
           </View>
           <Text style={styles.gstText}>Including GST</Text>
         </View>
-        {quantity > 0 ? (
-          <View style={styles.detailQuantityControl}>
-            <Pressable onPress={() => onChangeQuantity(product.id, -1)} style={styles.detailQuantityButton}>
-              <Text style={styles.detailQuantityButtonText}>−</Text>
-            </Pressable>
-            <Text style={styles.detailQuantity}>{quantity}</Text>
-            <Pressable onPress={() => onChangeQuantity(product.id, 1)} style={styles.detailQuantityButton}>
-              <Text style={styles.detailQuantityButtonText}>+</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Pressable onPress={() => onAdd(product)} style={styles.addButton}>
-            <Text style={styles.addButtonText}>Add</Text>
-          </Pressable>
-        )}
+        <View style={styles.detailAddControl}>
+          <AddToCartControl
+            size="large"
+            quantity={quantity}
+            onAdd={() => onAdd(product)}
+            onChangeQuantity={(change) => onChangeQuantity(product.id, change)}
+          />
+        </View>
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
-function OrdersScreen({ onBack }: { onBack: () => void }) {
-  const { user } = useAuth();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (user) {
-      api.getUserOrders(user.id)
-        .then(setOrders)
-        .catch(console.error)
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
-  }, [user]);
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'delivered': return '#E4F3D8';
-      case 'shipped': return '#FDECC8';
-      case 'confirmed': return '#E8F1FF';
-      case 'processing': return '#FFF3E0';
-      case 'placed': return '#F3E5F5';
-      case 'cancelled': return '#FFEBEE';
-      default: return '#F5F5F5';
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  };
-
-  return (
-    <ScrollView style={[styles.page, styles.profilePage]} contentContainerStyle={{ paddingBottom: 100 }}>
-      <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-        <Text style={styles.title}>Your orders</Text>
-        <View style={{ width: 36 }} />
-      </View>
-      <Text style={[styles.mutedText, { marginTop: 0 }]}>Track your recent purchases and delivery status.</Text>
-
-      {loading ? (
-        <ActivityIndicator size="large" color="#2E7D32" style={{ marginTop: 40 }} />
-      ) : orders.length === 0 ? (
-        <View style={[styles.centerContent, { marginTop: 60 }]}>
-          <Text style={{ fontSize: 48, marginBottom: 12 }}>📦</Text>
-          <Text style={styles.sectionTitle}>No orders yet</Text>
-          <Text style={styles.mutedText}>Your orders will appear here</Text>
-        </View>
-      ) : (
-        orders.map((order) => (
-          <View key={order.id} style={styles.infoCard}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={styles.infoCardTitle}>Order #{order.id}</Text>
-              <Text style={{ backgroundColor: getStatusColor(order.orderStatus), borderRadius: 999, color: '#173B2B', fontSize: 11, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 10, paddingVertical: 6 }}>
-                {order.orderStatus.toUpperCase()}
-              </Text>
-            </View>
-            <Text style={styles.mutedText}>{order.items?.length || 0} items • ₹{Number(order.totalAmount).toFixed(0)}</Text>
-            <Text style={styles.mutedText}>Placed on {formatDate(order.createdAt)}</Text>
-            <Text style={[styles.mutedText, { marginTop: 4 }]}>
-              Payment: {order.paymentMethod} ({order.paymentStatus})
-            </Text>
-          </View>
-        ))
-      )}
-    </ScrollView>
-  );
+// Bold chevron inside the white backButton circle
+function BackArrow() {
+  return <Ionicons name="chevron-back" size={22} color="#1F2933" style={styles.backArrow} />;
 }
 
-function ProfileScreen({ onBack }: { onBack: () => void }) {
-  const { user, signOut } = useAuth();
-
-  const handleSignOut = async () => {
-    if (Platform.OS === 'web') {
-      if (window.confirm('Are you sure you want to sign out?')) {
-        await signOut();
-      }
-    } else {
-      Alert.alert(
-        'Sign Out',
-        'Are you sure you want to sign out?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign Out', style: 'destructive', onPress: () => signOut() },
-        ]
-      );
-    }
-  };
-
-  const getInitials = (name: string) => {
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  };
-
-  return (
-    <ScrollView style={[styles.page, styles.profilePage]} contentContainerStyle={{ paddingBottom: 100 }}>
-      <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-        <Text style={styles.title}>Profile</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{user ? getInitials(user.fullName) : 'K'}</Text>
-      </View>
-      <Text style={[styles.title, { marginTop: 16, textAlign: 'center' }]}>{user?.fullName || 'Guest'}</Text>
-      <Text style={[styles.mutedText, { textAlign: 'center' }]}>{user?.email || ''}</Text>
-
-      <View style={[styles.infoCard, { marginTop: 24 }]}>
-        <Text style={styles.infoCardTitle}>Contact Information</Text>
-        <View style={styles.profileRow}>
-          <Text style={styles.profileLabel}>Mobile</Text>
-          <Text style={styles.profileValue}>{user?.mobileNumber || '-'}</Text>
-        </View>
-        <View style={styles.profileRow}>
-          <Text style={styles.profileLabel}>Email</Text>
-          <Text style={styles.profileValue}>{user?.email || '-'}</Text>
-        </View>
-      </View>
-
-      <View style={styles.infoCard}>
-        <Text style={styles.infoCardTitle}>Delivery Address</Text>
-        <View style={styles.profileRow}>
-          <Text style={styles.profileLabel}>Address</Text>
-          <Text style={styles.profileValue}>{user?.address || '-'}</Text>
-        </View>
-        <View style={styles.profileRow}>
-          <Text style={styles.profileLabel}>PIN Code</Text>
-          <Text style={styles.profileValue}>{user?.pinCode || '-'}</Text>
-        </View>
-      </View>
-
-      <Pressable style={styles.signOutButton} onPress={handleSignOut}>
-        <Text style={styles.signOutText}>Sign Out</Text>
-      </Pressable>
-    </ScrollView>
-  );
-}
+// Every tab has a rounded background behind its icon and label: pale with an outline icon when idle, soft gold with a
+// filled dark green icon when selected
+const NAV_TABS: { key: Tab; icon: IoniconName; activeIcon: IoniconName; label: string }[] = [
+  { key: 'home', icon: 'home-outline', activeIcon: 'home', label: 'Home' },
+  { key: 'categories', icon: 'grid-outline', activeIcon: 'grid', label: 'Categories' },
+  { key: 'orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle', label: 'Orders' },
+];
+const navNativeDriver = Platform.OS !== 'web';
 
 function BottomNavigation({ activeTab, onChange }: { activeTab: Tab; onChange: (tab: Tab) => void }) {
-  const tabs: { key: Tab; icon: string; label: string }[] = [
-    { key: 'categories', icon: '▦', label: 'Categories' },
-    { key: 'orders', icon: '📦', label: 'Orders' },
-    { key: 'profile', icon: '☺', label: 'Profile' },
-  ];
-
   return (
     <View style={styles.bottomNav}>
-      {tabs.map((tab) => (
-        <Pressable key={tab.key} onPress={() => onChange(tab.key)} style={styles.navItem}>
-          <Text style={[styles.navIcon, activeTab === tab.key && styles.navActive]}>{tab.icon}</Text>
-          <Text style={[styles.navLabel, activeTab === tab.key && styles.navActive]}>{tab.label}</Text>
-        </Pressable>
+      {NAV_TABS.map((tab) => (
+        <NavTabButton key={tab.key} tab={tab} active={activeTab === tab.key} onPress={() => onChange(tab.key)} />
       ))}
     </View>
   );
 }
 
+// A tab that shrinks a little while pressed. When it becomes the selected one, its gold background grows in from the middle
+// and the icon gives one gentle bounce; when it loses the selection the gold fades away
+function NavTabButton({ tab, active, onPress }: { tab: typeof NAV_TABS[number]; active: boolean; onPress: () => void }) {
+  const press = useRef(new Animated.Value(0)).current;
+  const on = useRef(new Animated.Value(active ? 1 : 0)).current;
+  const bounce = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    Animated.spring(on, { toValue: active ? 1 : 0, friction: 8, tension: 90, useNativeDriver: navNativeDriver }).start();
+    if (active) {
+      bounce.setValue(0.85);
+      Animated.spring(bounce, { toValue: 1, friction: 4, tension: 120, useNativeDriver: navNativeDriver }).start();
+    }
+  }, [active, on, bounce]);
+
+  const pressTo = (value: number) => Animated.spring(press, { toValue: value, friction: 6, tension: 200, useNativeDriver: navNativeDriver }).start();
+
+  return (
+    <Pressable onPress={onPress} onPressIn={() => pressTo(1)} onPressOut={() => pressTo(0)} style={styles.navItem} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tab.label}>
+      <Animated.View style={[styles.navTile, { transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) }] }]}>
+        <Animated.View style={[styles.navActivePill, { opacity: on, transform: [{ scaleX: on.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) }] }]} />
+        <Animated.View style={{ transform: [{ scale: bounce }] }}>
+          <Ionicons name={active ? tab.activeIcon : tab.icon} size={24} color={active ? '#173B2B' : '#7A8A82'} />
+        </Animated.View>
+        <Text style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 function AppContent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  const [authScreen, setAuthScreen] = useState<'signin' | 'signup'>('signin');
+  const { isLoading } = useAuth();
 
   if (isLoading) {
     return (
@@ -1655,155 +2283,256 @@ function AppContent() {
     );
   }
 
-  if (!isAuthenticated) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
-        {authScreen === 'signin' ? (
-          <SignInScreen onSwitchToSignUp={() => setAuthScreen('signup')} />
-        ) : (
-          <SignUpScreen onSwitchToSignIn={() => setAuthScreen('signin')} />
-        )}
-      </SafeAreaView>
-    );
-  }
-
+  // Guests can browse and fill a cart; Orders, Profile and checkout ask them to sign in
   return <MainApp />;
 }
 
-export default function App() {
+// Shown on the Orders and Profile tabs to a guest, in place of the screen that needs an account
+function SignInRequired({ title, message, onSignIn, onSignUp }: { title: string; message: string; onSignIn: () => void; onSignUp: () => void }) {
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <View style={[styles.centerContent, styles.signInRequired]}>
+      <Ionicons name="person-circle-outline" size={64} color="#173B2B" />
+      <Text style={[styles.sectionTitle, { marginTop: 12, marginBottom: 0 }]}>{title}</Text>
+      <Text style={[styles.mutedText, { textAlign: 'center' }]}>{message}</Text>
+      <Pressable onPress={onSignIn} style={[styles.checkoutButton, styles.signInRequiredButton]}>
+        <Text style={styles.checkoutText}>Sign in</Text>
+      </Pressable>
+      <Pressable onPress={onSignUp} style={{ marginTop: 14 }}>
+        <Text style={styles.mutedText}>New to KrishiCart? <Text style={{ color: '#173B2B', fontWeight: '700' }}>Create an account</Text></Text>
+      </Pressable>
+    </View>
   );
 }
 
+export default function App() {
+  // The logo intro plays over the app while it starts up underneath
+  const [showIntro, setShowIntro] = useState(true);
+  const hideIntro = useCallback(() => setShowIntro(false), []);
+
+  return (
+    <SafeAreaProvider>
+      {/* On wide web screens the app stays phone-width and centred; on phones the frame is simply full screen */}
+      <View style={styles.webBackdrop}>
+        <View style={styles.appFrame}>
+          <AuthProvider>
+            <SavedProductsProvider>
+              <CouponProvider>
+                <AppContent />
+              </CouponProvider>
+            </SavedProductsProvider>
+          </AuthProvider>
+          {showIntro && <SplashIntro onDone={hideIntro} />}
+        </View>
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
+// Same yellow as the opening splash screen
+const HEADER_YELLOW = '#FFD60A';
+
 const styles = StyleSheet.create({
-  safeArea: { backgroundColor: '#F2F6EE', flex: 1, paddingTop: Platform.OS === 'android' ? (NativeStatusBar.currentHeight ?? 24) : 0 },
-  page: { backgroundColor: '#F8F5F0', flex: 1, paddingHorizontal: 18 },
-  screenLayer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#F8F5F0' },
+  safeArea: { backgroundColor: '#FFFFFF', flex: 1 },
+  // 100dvh tracks the visible area as mobile browser toolbars show and hide, so the bottom bar is never hidden behind them
+  webBackdrop: { alignItems: 'center', backgroundColor: '#E9ECEF', flex: 1, ...(Platform.OS === 'web' ? { height: '100dvh' as unknown as number, overflow: 'hidden' } : null) },
+  appFrame: { backgroundColor: '#FFFFFF', flex: 1, maxWidth: 480, overflow: 'hidden', width: '100%' },
+  page: { backgroundColor: '#FFFFFF', flex: 1, paddingHorizontal: SCREEN_GUTTER },
+  screenLayer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#FFFFFF' },
   screenOnTop: { zIndex: 1 },
-  header: { backgroundColor: '#283933', borderRadius: 18, marginTop: 12, paddingHorizontal: 12, paddingVertical: 12 },
+  // Floating header (Home and Categories); left/right match the page gutter so the search bar lines up with the content. Vertical spacing:
+  // 24 above the logo, 10 between PIN code and search bar (2 + 8), 10 between search bar and running note (8 + 2)
+  // Yellow from edge to edge; each part pads its own content to the page gutter
+  floatingHeader: { left: 0, position: 'absolute', right: 0, top: 0, zIndex: 2 },
+  floatingHeaderBrand: { backgroundColor: HEADER_YELLOW, paddingBottom: 2, paddingHorizontal: SCREEN_GUTTER, paddingTop: 24 },
+  floatingHeaderSearch: { backgroundColor: HEADER_YELLOW, paddingBottom: 10, paddingHorizontal: SCREEN_GUTTER, paddingTop: 8 },
+  floatingHeaderTicker: { backgroundColor: HEADER_YELLOW, paddingBottom: 10, paddingHorizontal: SCREEN_GUTTER },
+  statusBarHeader: { backgroundColor: HEADER_YELLOW, left: 0, position: 'absolute', right: 0, top: 0 },
   headerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  brandBox: { alignItems: 'center', backgroundColor: '#F7F3E7', borderRadius: 12, flexDirection: 'row', paddingHorizontal: 10, paddingVertical: 8 },
-  brandText: { color: '#173B2B', fontSize: 22, fontWeight: '800' },
-  brandAccent: { color: '#d38525', marginLeft: 2 },
+  // Same lettering as the opening logo animation (dark green "Krishi", green "Cart") on the white header.
+  // A yellow rounded box behind the name; its left edge lines up with the search bar, and the vertical padding makes it 34 tall, centred beside the 48 cart button
+  // "Cart" is a little smaller than "Krishi"; baseline alignment keeps both words sitting on the same line
+  brandBox: { alignItems: 'baseline', backgroundColor: LOGO_YELLOW, borderRadius: 9, flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 7 },
+  brandText: { color: '#173B2B', fontSize: 16, fontWeight: '800', letterSpacing: 0.4, lineHeight: 20 },
+  brandAccent: { color: '#1B7F3A', fontSize: 12, marginLeft: 2 },
+  // First-order offer on Home: pale gold card with a dashed edge, the code in a dark pill
+  offerStrip: { alignItems: 'center', backgroundColor: '#FFF8DC', borderColor: '#F2C94C', borderRadius: 14, borderStyle: 'dashed', borderWidth: 1.5, flexDirection: 'row', gap: 10, marginBottom: 16, marginTop: 4, paddingHorizontal: 12, paddingVertical: 10 },
+  offerIcon: { alignItems: 'center', backgroundColor: '#FFE58A', borderRadius: 12, height: 38, justifyContent: 'center', width: 38 },
+  offerTitle: { color: '#173B2B', fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  offerSubtitle: { color: '#738078', fontSize: 11, lineHeight: 15, marginTop: 1 },
+  offerCode: { backgroundColor: '#173B2B', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
+  offerCodeText: { color: '#FFC107', fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
+  headerEmblemSlot: { alignItems: 'center', bottom: 0, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
+  // o ! o in a row, centred on each other
+  jagannathMark: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  // All white, as asked; it only shows against something darker than the white top bar. Each "o": a plain thick ring
+  jagannathEye: { borderColor: '#FFFFFF', borderRadius: 10, borderWidth: 3.5, height: 20, width: 20 },
+  // The "!": a line with a dot under it, as tall as the eyes
+  jagannathTilak: { alignItems: 'center', height: 20, justifyContent: 'space-between' },
+  jagannathTilakLine: { backgroundColor: '#FFFFFF', borderRadius: 2, height: 13, width: 4 },
+  jagannathTilakDot: { backgroundColor: '#FFFFFF', borderRadius: 2, height: 4, width: 4 },
   categoryHeading: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   greeting: { color: '#738078', fontSize: 13 },
-  title: { color: '#173B2B', fontSize: 21, fontWeight: '800', marginTop: 2 },
+  title: { color: '#173B2B', fontSize: 21, fontWeight: '400', lineHeight: 28 },
   categoryIntro: { color: '#8ca796', fontSize: 15, lineHeight: 22, marginBottom: 20, marginTop: 22 },
-  categorySections: { paddingBottom: 120, paddingTop: 12 },
+  // No extra bottom padding: the bottom bar takes its own space, and each section already ends with its own bottom margin
+  categorySections: { paddingTop: 12 },
   categorySection: { marginBottom: 22 },
-  productGridWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
-  sectionTitle: { color: '#1D2B27', fontSize: 22, fontWeight: '800', marginBottom: 14 },
+  categorySectionTitle: { fontSize: 14, fontWeight: '700', lineHeight: 18, marginBottom: 8 },
+  productGridWrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12 },
+  sectionTitle: { color: '#1D2B27', fontSize: 22, fontWeight: '400', marginBottom: 14 },
   categoryGridRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', rowGap: 12 },
-  categoryCard: { alignItems: 'center', backgroundColor: '#DCEEF1', borderRadius: 22, justifyContent: 'center', margin: 3, paddingHorizontal: 6, paddingVertical: 12, width: '31.5%' },
-  categoryIconCircle: { alignItems: 'center', backgroundColor: '#EAF4ED', borderRadius: 18, height: 78, justifyContent: 'center', width: '100%' },
-  categoryEmoji: { fontSize: 38 },
-  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 13, fontWeight: '700', lineHeight: 17, marginTop: 10, minHeight: 34, textAlign: 'center', width: '100%', includeFontPadding: false },
-  categoryCardCount: { color: '#738078', fontSize: 11, lineHeight: 14, marginTop: 4, textAlign: 'center' },
+  categoryCard: { alignItems: 'center', justifyContent: 'flex-start', margin: 3, width: '23%' },
+  categoryIconCircle: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#F0F6FC', borderColor: '#E2E5EA', borderRadius: 18, borderWidth: 1, justifyContent: 'center', overflow: 'hidden', width: '100%' },
+  categoryImage: { height: '100%', width: '100%' },
+  categoryEmoji: { fontSize: 40 },
+  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 10, fontWeight: '400', lineHeight: 13, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
   unit: { color: '#738078', fontSize: 11, marginTop: 3 },
-  price: { color: '#173B2B', fontSize: 16, fontWeight: '800', marginTop: 5 },
-  cartBadge: { backgroundColor: '#FFFFFF', borderRadius: 15, padding: 9, position: 'relative' },
-  cartIcon: { fontSize: 20 },
-  cartCount: { backgroundColor: '#D94C34', borderColor: '#FFFFFF', borderRadius: 10, borderWidth: 1, color: '#FFFFFF', fontSize: 10, fontWeight: '800', minWidth: 18, paddingHorizontal: 4, paddingVertical: 2, position: 'absolute', right: -7, textAlign: 'center', top: -7 },
-  searchWrap: { alignItems: 'stretch', borderRadius: 12, flexDirection: 'row', marginTop: 12, overflow: 'hidden' },
-  searchScope: { alignItems: 'center', backgroundColor: '#E8F3E0', flexDirection: 'row', gap: 4, paddingHorizontal: 12 },
-  searchScopeText: { color: '#173B2B', fontSize: 13, fontWeight: '700' },
-  searchScopeArrow: { color: '#173B2B', fontSize: 10 },
-  searchInputWrap: { alignItems: 'center', backgroundColor: '#FFFFFF', flex: 1, flexDirection: 'row' },
-  searchInput: { color: '#173B2B', flex: 1, fontSize: 14, paddingLeft: 14, paddingRight: 8, paddingVertical: 12 },
-  searchButton: { alignItems: 'center', backgroundColor: '#F59E0B', justifyContent: 'center', paddingHorizontal: 18 },
-  searchButtonText: { fontSize: 18 },
+  // 48 square, the tallest thing in the logo row
+  profileButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 14, boxShadow: '0px 3px 10px rgba(23, 59, 43, 0.16)', elevation: 4, height: 48, justifyContent: 'center', width: 48 },
+  profileButtonPressed: { transform: [{ scale: 0.94 }] },
+  // Floats above the page
+  addedBar: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 14, bottom: 16, boxShadow: '0px 8px 20px rgba(23, 59, 43, 0.35)', elevation: 10, flexDirection: 'row', gap: 10, left: 14, paddingHorizontal: 12, paddingVertical: 10, position: 'absolute', right: 14 },
+  addedBarAboveProductBar: { bottom: 104 },
+  addedBarIcon: { alignItems: 'center', backgroundColor: '#FFC107', borderRadius: 12, height: 24, justifyContent: 'center', width: 24 },
+  addedBarText: { color: '#D9E6DF', flex: 1, fontSize: 13 },
+  addedBarName: { color: '#FFFFFF', fontWeight: '700' },
+  addedBarButton: { alignItems: 'center', backgroundColor: '#FFC107', borderRadius: 10, flexDirection: 'row', gap: 2, paddingHorizontal: 10, paddingVertical: 6 },
+  addedBarButtonText: { color: '#173B2B', fontSize: 12, fontWeight: '700' },
+  // Sits just above the bottom tab bar
+  cartBarSlot: { alignItems: 'center', bottom: 98, left: 14, position: 'absolute', right: 14 },
+  cartBar: { alignItems: 'center', backgroundColor: '#FFC107', borderRadius: 22, boxShadow: '0px 6px 18px rgba(23, 59, 43, 0.28)', elevation: 8, flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 5 },
+  cartBarPressed: { transform: [{ scale: 0.98 }] },
+  cartBarIcon: { alignItems: 'center', height: 34, justifyContent: 'center', width: 34 },
+  cartBarAction: { color: '#173B2B', fontSize: 14, fontWeight: '700', lineHeight: 17 },
+  cartBarItems: { color: '#173B2B', fontSize: 11, lineHeight: 14 },
+  // Lets the end of the page scroll clear of the cart bar
+  clearOfCartBar: { paddingBottom: 158 },
+  // The same for the floating tab strip on its own
+  clearOfTabStrip: { paddingBottom: 106 },
+  cartCountBadge: { alignItems: 'center', backgroundColor: '#173B2B', borderColor: '#FFFFFF', borderRadius: 11, borderWidth: 2, height: 22, justifyContent: 'center', minWidth: 22, paddingHorizontal: 4, position: 'absolute', right: -7, top: -3 },
+  cartCountText: { color: '#FFC107', fontSize: 11, fontWeight: '700' },
+  searchWrap: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E2E5EA', borderRadius: 12, borderWidth: 1, flexDirection: 'row', paddingLeft: 12 },
+  // Mirrors the search box's left border + padding and icon slot, so the pin sits above the magnifier and the PIN lines up with typed text
+  // No indent, so the pin lines up with the logo above and the search bar's edge below.
+  // The 48 cart button leaves 7 below the 34 logo box, so 3 more matches the 10 gap below the pin (2 + 8 to the search bar)
+  locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 3 },
+  locationIconSlot: { alignItems: 'center', height: 18, justifyContent: 'center', width: 18 },
+  locationPin: { alignItems: 'center', borderBottomRightRadius: 0, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 13, justifyContent: 'center', transform: [{ rotate: '45deg' }], width: 13 },
+  locationPinDot: { backgroundColor: '#000000', borderRadius: 2, height: 4, width: 4 },
+  locationPinCode: { color: '#173B2B', fontSize: 14, fontWeight: '400', lineHeight: 18, marginLeft: 10 },
+  // Thin upright line between the PIN code and the delivery promise
+  locationDivider: { backgroundColor: 'rgba(23, 59, 43, 0.35)', height: 14, marginHorizontal: 10, width: 1 },
+  searchIcon: { height: 18, width: 18 },
+  searchIconLens: { borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 14, left: 0, position: 'absolute', top: 0, width: 14 },
+  searchIconHandle: { backgroundColor: '#000000', borderRadius: 1, height: 2, left: 10, position: 'absolute', top: 13, transform: [{ rotate: '45deg' }], width: 8 },
+  // The search bar draws its own border, so the browser's focus outline is turned off on web
+  searchInput: { color: '#173B2B', flex: 1, fontSize: 14, paddingLeft: 10, paddingRight: 8, paddingVertical: 12, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null) },
   searchClear: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  searchClearText: { color: '#999999', fontSize: 20, fontWeight: '300' },
-  categoryDropdown: { backgroundColor: '#FFFFFF', borderRadius: 12, marginTop: 8, maxHeight: 300, overflow: 'scroll', padding: 8 },
-  categoryDropdownItem: { alignItems: 'center', borderRadius: 8, flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  categoryDropdownItemActive: { backgroundColor: '#E8F3E0' },
-  categoryDropdownIcon: { fontSize: 18 },
-  categoryDropdownText: { color: '#173B2B', fontSize: 14, fontWeight: '500' },
+  // Shorter version for page headers, sized to sit beside the 40px back button
+  searchWrapCompact: { borderRadius: 20, height: 40 },
+  searchInputCompact: { fontSize: 13, paddingVertical: 0 },
+  searchScopeNote: { color: '#738078', fontSize: 12, lineHeight: 16, marginBottom: 10 },
+  // Category page header: back button, small category name, then search filling the rest of the row
+  categoryItemsTitle: { color: '#1D2B27', fontSize: 14, fontWeight: '400', lineHeight: 18, marginLeft: 10, maxWidth: '30%' },
+  categoryItemsSearch: { flex: 1, marginLeft: 10 },
+  searchClearText: { color: '#999999', fontSize: 20, fontWeight: '400' },
   searchResultHeader: { alignItems: 'center', flexDirection: 'row', gap: 12, marginBottom: 8 },
   productList: { paddingBottom: 140, paddingTop: 12 },
-  productRow: { gap: 12, justifyContent: 'flex-start' },
+  productRow: { justifyContent: 'space-between' },
+  categoryItemsBody: { flex: 1, flexDirection: 'row', marginLeft: -SCREEN_GUTTER },
+  // Soft grey-blue panel with a thin light grey line separating it from the product area; the selected entry sits on a white tab
+  subcategorySidebar: { backgroundColor: '#F6F8FA', borderRightColor: '#E1E5E9', borderRightWidth: 1, flexGrow: 0, width: 88 },
+  subcategorySidebarContent: { paddingBottom: 140, paddingTop: 6 },
+  // Rounded-square icon with the name centred underneath; right padding clears the gold bar of the selected tab
+  sidebarItem: { alignItems: 'center', paddingLeft: 8, paddingRight: 6, paddingVertical: 12 },
+  sidebarIconSquare: { alignItems: 'center', backgroundColor: '#F0F6FC', borderColor: 'transparent', borderRadius: 12, borderWidth: 2, height: 50, justifyContent: 'center', overflow: 'hidden', width: 50 },
+  sidebarIconSquareActive: { borderColor: 'transparent', boxShadow: '0px 4px 10px rgba(255, 193, 7, 0.45)' },
+  sidebarEmoji: { fontSize: 26 },
+  sidebarItemPressed: { transform: [{ scale: 0.95 }] },
+  sidebarItemEmpty: { opacity: 0.5 },
+  sidebarHighlight: { backgroundColor: '#FFFFFF', borderBottomLeftRadius: 18, borderTopLeftRadius: 18, boxShadow: '-3px 2px 10px rgba(23, 59, 43, 0.08)', left: 6, position: 'absolute', right: 0 },
+  sidebarHighlightBar: { backgroundColor: '#FFC107', borderRadius: 2, bottom: 0, position: 'absolute', right: 0, top: 0, width: 4 },
+  sidebarText: { color: '#5C6B63', fontSize: 11, lineHeight: 14, marginTop: 6, textAlign: 'center' },
+  sidebarTextActive: { color: '#173B2B', fontWeight: '400' },
+  sidebarProductList: { paddingLeft: 6 },
+  sidebarProductRow: { justifyContent: 'space-between' },
+  // Two cards per row at just under half width each, leaving the remainder as the gap between them (a fixed gap plus 50% overflowed the screen)
+  gridProductCard: { width: '49%' },
   sectionHeading: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
-  resultCount: { color: '#738078', fontSize: 12 },
+  // A screen title sitting beside the back button: drop sectionTitle's bottom margin so the two centre on one line
+  headerTitle: { lineHeight: 28, marginBottom: 0 },
   emptyText: { color: '#738078', fontSize: 14, marginTop: 20, textAlign: 'center' },
   centerContent: { alignItems: 'center', justifyContent: 'center' },
-  emptyEmoji: { fontSize: 42, marginBottom: 12 },
+  signInRequired: { flex: 1, paddingHorizontal: 32 },
+  signInRequiredButton: { alignSelf: 'stretch', marginTop: 24 },
+  authHeader: { paddingHorizontal: 16, paddingTop: 8 },
   mutedText: { color: '#738078', fontSize: 14, marginTop: 6 },
-  cartTitle: { marginBottom: 16 },
-  cartList: { paddingBottom: 150 },
-  cartItem: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, flexDirection: 'row', marginBottom: 12, padding: 12 },
-  cartItemImage: { alignItems: 'center', borderRadius: 8, height: 52, justifyContent: 'center', width: 52, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#F0F0F0', overflow: 'hidden' },
-  cartImage: { width: '90%', height: '90%' },
-  cartNoImage: { fontSize: 10, color: '#999' },
-  cartItemInfo: { flex: 1, marginLeft: 12 },
-  cartItemName: { color: '#173B2B', fontSize: 15, fontWeight: '700' },
-  quantityControl: { alignItems: 'center', flexDirection: 'row' },
-  quantityButton: { alignItems: 'center', backgroundColor: '#E8F0EA', borderRadius: 8, height: 28, justifyContent: 'center', width: 28 },
-  quantityButtonText: { color: '#173B2B', fontSize: 18, fontWeight: '700' },
-  quantity: { color: '#173B2B', fontSize: 15, fontWeight: '700', minWidth: 22, textAlign: 'center' },
-  checkoutPanel: { backgroundColor: '#FFFFFF', borderTopColor: '#E7E9EE', borderTopWidth: 1, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 18 },
-  totalRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
-  total: { color: '#173B2B', fontSize: 24, fontWeight: '800' },
   checkoutButton: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 12, paddingVertical: 14 },
-  checkoutText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  checkoutText: { color: '#FFFFFF', fontSize: 15, fontWeight: '400' },
   detailHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  backButton: { alignItems: 'center', backgroundColor: '#EEF4EC', borderRadius: 10, height: 36, justifyContent: 'center', width: 36 },
-  backText: { color: '#173B2B', fontSize: 28, fontWeight: '700' },
-  detailImage: { alignItems: 'center', borderRadius: 16, height: 280, justifyContent: 'center', marginBottom: 18, borderWidth: 1, borderColor: '#E0E0E0', overflow: 'hidden', backgroundColor: '#FFFFFF' },
+  subpageHeader: { marginTop: 12 },
+  // All-white circle; only the soft drop shadow sets it apart from the white page
+  backButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
+  // The chevron glyph sits right of its box centre; nudge it left so it looks centred in the circle
+  backArrow: { marginLeft: -2 },
+  // Same size and spacing as the picture box it stands in for
+  detailImageSkeleton: { marginBottom: 18 },
+  detailImage: { alignItems: 'center', borderRadius: 16, height: 280, justifyContent: 'center', marginBottom: 18, borderWidth: 1, borderColor: '#E8EDF2', overflow: 'hidden', backgroundColor: '#FFFFFF' },
   detailProductImage: { width: '80%', height: '80%' },
   noImageText: { fontSize: 16, color: '#999' },
   detailContent: { paddingHorizontal: 18, marginTop: 16 },
-  detailName: { color: '#173B2B', fontSize: 24, fontWeight: '800' },
-  detailRating: { color: '#D9961A', fontSize: 14, fontWeight: '700', marginTop: 8 },
+  detailName: { color: '#173B2B', fontSize: 24, fontWeight: '400' },
+  detailRating: { color: '#D9961A', fontSize: 14, fontWeight: '400', marginTop: 8 },
+  detailLowStock: { color: '#C62828', fontSize: 13, fontWeight: '700', marginTop: 6 },
   description: { color: '#5F6F66', fontSize: 15, lineHeight: 24, marginTop: 12 },
+  similarSection: { borderTopColor: '#EEF1F4', borderTopWidth: 1, marginTop: 20, paddingTop: 16 },
+  // Chips under the Home search bar while it is focused and empty
+  recentSearches: { marginTop: 10 },
+  recentSearchesHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  recentSearchesTitle: { color: '#1D2B27', fontSize: 13 },
+  recentSearchesClear: { color: '#173B2B', fontSize: 12, fontWeight: '700' },
+  recentSearchChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  recentSearchChip: { alignItems: 'center', backgroundColor: '#F6F8FA', borderColor: '#E2E5EA', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 6 },
+  recentSearchChipText: { color: '#173B2B', fontSize: 12 },
   detailFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 22 },
-  detailPrice: { color: '#173B2B', fontSize: 28, fontWeight: '800' },
+  detailPrice: { color: '#173B2B', fontSize: 28, fontWeight: '400' },
   detailAddButton: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
-  profilePage: { paddingTop: 18 },
-  avatar: { alignItems: 'center', alignSelf: 'center', backgroundColor: '#DCEDE1', borderRadius: 40, height: 80, justifyContent: 'center', marginBottom: 16, width: 80 },
-  avatarText: { color: '#173B2B', fontSize: 28, fontWeight: '800' },
-  infoCard: { backgroundColor: '#FFFFFF', borderRadius: 16, marginTop: 18, padding: 16 },
-  infoCardTitle: { color: '#173B2B', fontSize: 15, fontWeight: '800', marginBottom: 4 },
   infoCardText: { color: '#33453E', fontSize: 14, lineHeight: 22 },
-  bottomNav: { backgroundColor: '#FFFFFF', borderTopColor: '#E7E9EE', borderTopWidth: 1, flexDirection: 'row', paddingHorizontal: 12, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 30 : 12 },
-  navItem: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: 6 },
-  navIcon: { color: '#5C6C64', fontSize: 24 },
-  navLabel: { color: '#5C6C64', fontSize: 12, marginTop: 6 },
-  navActive: { color: '#173B2B', fontWeight: '700' },
+  // Raised bar with rounded top corners and a soft upward shadow
+  // A rounded white strip floating over the page, the same shape as the cart pill above it
+  bottomNav: { backgroundColor: '#FFFFFF', borderRadius: 38, bottom: 12, boxShadow: '0px 10px 28px rgba(23, 59, 43, 0.24)', elevation: 12, flexDirection: 'row', gap: 8, left: 14, padding: 8, position: 'absolute', right: 14 },
+  navItem: { flex: 1 },
+  navTile: { alignItems: 'center', backgroundColor: '#F0F6FC', borderRadius: 30, justifyContent: 'center', overflow: 'hidden', paddingVertical: 8 },
+  // Soft gold fill behind the selected tab's icon and label
+  navActivePill: { backgroundColor: '#FFE58A', borderRadius: 30, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
+  navLabel: { fontFamily: FONT_FAMILY, color: '#7A8A82', fontSize: 12, fontWeight: '400', letterSpacing: 0.4, lineHeight: 16, marginTop: 2 },
+  navLabelActive: { color: '#173B2B', fontWeight: '700' },
   loadingText: { color: '#173B2B', fontSize: 16, marginTop: 16 },
   errorEmoji: { fontSize: 48, marginBottom: 12 },
-  profileRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
-  profileLabel: { color: '#738078', fontSize: 14 },
-  profileValue: { color: '#173B2B', fontSize: 14, fontWeight: '600', flex: 1, textAlign: 'right' },
-  signOutButton: { backgroundColor: '#FFE5E5', borderRadius: 12, padding: 16, alignItems: 'center', marginTop: 24, marginHorizontal: 0 },
-  signOutText: { color: '#D94C34', fontSize: 16, fontWeight: '700' },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
   originalPrice: { color: '#999', fontSize: 16, textDecorationLine: 'line-through' },
   discountBadgeSmall: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 },
-  discountTextSmall: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
+  discountTextSmall: { color: '#2E7D32', fontSize: 12, fontWeight: '400' },
   gstText: { color: '#738078', fontSize: 11 },
   variantSection: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E8E8E8' },
-  variantSectionTitle: { color: '#173B2B', fontSize: 15, fontWeight: '700', marginBottom: 10 },
+  variantSectionTitle: { color: '#173B2B', fontSize: 15, fontWeight: '400', marginBottom: 10 },
   variantOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   variantOption: { borderWidth: 1, borderColor: '#D0D0D0', borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#FFFFFF', minWidth: 50, alignItems: 'center' },
   variantOptionSelected: { borderColor: '#173B2B', borderWidth: 2, backgroundColor: '#F0F8F0' },
-  variantOptionText: { color: '#333', fontSize: 13, fontWeight: '500' },
-  variantOptionTextSelected: { color: '#173B2B', fontWeight: '700' },
-  detailFooterFixed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E8E8E8', paddingHorizontal: 16, paddingVertical: 12, marginTop: 20, marginHorizontal: -18, paddingBottom: 20 },
+  variantOptionText: { color: '#333', fontSize: 13, fontWeight: '400' },
+  variantOptionTextSelected: { color: '#173B2B', fontWeight: '400' },
+  detailScreen: { backgroundColor: '#FFFFFF', flex: 1 },
+  // Pinned below the product page's scroll view, full width
+  // Soft green strip under the rating with when the product will arrive
+  detailDeliveryPromise: { backgroundColor: '#EEF7F1', borderRadius: 12, marginTop: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  detailFooterFixed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E8E8E8', boxShadow: '0px -4px 12px rgba(23, 59, 43, 0.08)', elevation: 8, paddingHorizontal: 16, paddingVertical: 12, paddingBottom: 20 },
   footerLeft: { flex: 1 },
   footerPriceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footerPrice: { color: '#173B2B', fontSize: 20, fontWeight: '800' },
+  footerPrice: { color: '#173B2B', fontSize: 20, fontWeight: '400' },
   footerOriginalPrice: { color: '#999', fontSize: 14, textDecorationLine: 'line-through' },
   footerDiscountBadge: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  footerDiscountText: { color: '#2E7D32', fontSize: 11, fontWeight: '700' },
+  footerDiscountText: { color: '#2E7D32', fontSize: 11, fontWeight: '400' },
   selectedSummary: { color: '#555', fontSize: 12, marginBottom: 4 },
-  addButton: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#173B2B', borderRadius: 8, paddingHorizontal: 40, paddingVertical: 12, alignItems: 'center' },
-  addButtonText: { color: '#173B2B', fontSize: 16, fontWeight: '700' },
-  detailQuantityControl: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 8, paddingHorizontal: 4, paddingVertical: 4 },
-  detailQuantityButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: 6 },
-  detailQuantityButtonText: { color: '#173B2B', fontSize: 20, fontWeight: '700' },
-  detailQuantity: { color: '#FFFFFF', fontSize: 18, fontWeight: '700', minWidth: 40, textAlign: 'center' },
+  // Fixed width so the stepper has room to stretch beside the price
+  detailAddControl: { width: 190 },
 });

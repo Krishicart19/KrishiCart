@@ -1,0 +1,331 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/Typography';
+import Constants from 'expo-constants';
+import { Ionicons } from '@expo/vector-icons';
+
+import { api, Order, SavedAddress } from '../api';
+import { useAuth } from '../context/AuthContext';
+import { ReferFriendCard } from '../components/ReferFriendCard';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
+
+const DARK = '#173B2B';
+const GREEN = '#1B7F3A';
+const YELLOW = '#FFC107';
+const MUTED = '#738078';
+const BORDER = '#E8EDF2';
+
+const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+const initials = (name: string) => name.split(' ').filter(Boolean).map((part) => part[0]).join('').toUpperCase().slice(0, 2);
+
+type ProfileScreenProps = {
+  onBack: () => void;
+  onOpenOrders: () => void;
+};
+
+// The user's account: a header with their details, order stats, editable personal details and delivery address,
+// addresses used on past orders, refer a friend, and sign out.
+export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
+  const { user, token, signOut, updateProfile } = useAuth();
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!user || !token) return;
+    api.getUserOrders(token, user.id).then(setOrders).catch((error) => {
+      console.error('Failed to load orders:', error);
+      setOrders([]);
+    });
+    api.getSavedAddresses(token, user.id).then(setSavedAddresses).catch((error) => console.error('Failed to load saved addresses:', error));
+  }, [user, token]);
+
+  const handleSignOut = useCallback(async () => {
+    if (Platform.OS === 'web') {
+      if (window.confirm('Are you sure you want to sign out?')) await signOut();
+      return;
+    }
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign Out', style: 'destructive', onPress: () => signOut() },
+    ]);
+  }, [signOut]);
+
+  if (!user) return null;
+
+  const placedOrders = (orders ?? []).filter((order) => order.orderStatus !== 'cancelled');
+  const totalSpent = placedOrders.reduce((total, order) => total + Number(order.totalAmount), 0);
+  const activeOrders = (orders ?? []).filter((order) => ['placed', 'confirmed', 'processing', 'shipped'].includes(order.orderStatus)).length;
+  const memberSince = new Date(user.createdAt).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  // Past-order addresses other than the profile's own, so the list only shows extra ones
+  const otherAddresses = savedAddresses.filter(
+    (saved) => !(saved.deliveryAddress === user.address && saved.pinCode === user.pinCode),
+  );
+
+  return (
+    <ScrollView style={styles.page} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <View style={styles.header}>
+        <Pressable onPress={onBack} style={styles.roundButton}>
+          <Ionicons name="chevron-back" size={22} color="#1F2933" style={{ marginLeft: -2 }} />
+        </Pressable>
+        <Text style={styles.title}>Profile</Text>
+        <View style={{ width: 40 }} />
+      </View>
+
+      {/* Who you are, at a glance */}
+      <View style={styles.hero}>
+        <View style={styles.heroDecor} />
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{initials(user.fullName) || 'K'}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={1} style={styles.heroName}>{user.fullName}</Text>
+          <Text style={styles.heroDetail}>+91 {user.mobileNumber}</Text>
+          <View style={styles.memberPill}>
+            <Ionicons name="leaf" size={11} color={DARK} />
+            <Text style={styles.memberText}>Member since {memberSince}</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.statsRow}>
+        <Stat label="Orders" value={orders === null ? null : String(orders.length)} onPress={onOpenOrders} />
+        <Stat label="In progress" value={orders === null ? null : String(activeOrders)} onPress={onOpenOrders} highlight={activeOrders > 0} />
+        <Stat label="Total spent" value={orders === null ? null : rupees(totalSpent)} />
+      </View>
+
+      <ReferFriendCard />
+
+      {editing ? (
+        <EditDetails
+          initial={{ fullName: user.fullName, address: user.address ?? '', pinCode: user.pinCode ?? '' }}
+          onCancel={() => setEditing(false)}
+          onSave={async (changes) => {
+            await updateProfile(changes);
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <Section title="My details" action={{ label: 'Edit', icon: 'create-outline', onPress: () => setEditing(true) }}>
+          <DetailRow icon="person-outline" label="Full name" value={user.fullName} />
+          <DetailRow icon="call-outline" label="Mobile" value={`+91 ${user.mobileNumber}`} />
+          <DetailRow icon="mail-outline" label="Email" value={user.email || '—'} />
+          <DetailRow icon="location-outline" label="Delivery address" value={user.address ? `${user.address}${user.pinCode ? ` – ${user.pinCode}` : ''}` : 'Not added yet'} last />
+        </Section>
+      )}
+
+      {otherAddresses.length > 0 && (
+        <Section title="Other addresses you've used">
+          {otherAddresses.map((saved, index) => (
+            <View key={`${saved.deliveryAddress}-${saved.pinCode}-${index}`} style={[styles.addressRow, index === otherAddresses.length - 1 && styles.rowLast]}>
+              <Ionicons name="home-outline" size={18} color={GREEN} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.addressName}>{saved.userName} · {saved.userMobile}</Text>
+                <Text style={styles.addressText}>{saved.deliveryAddress}{saved.pinCode ? ` – ${saved.pinCode}` : ''}</Text>
+              </View>
+            </View>
+          ))}
+        </Section>
+      )}
+
+      <Section title="Shopping">
+        <MenuRow icon="receipt-outline" label="My orders" hint={activeOrders > 0 ? `${activeOrders} in progress` : undefined} onPress={onOpenOrders} />
+        <MenuRow icon="cash-outline" label="Payment options" hint="UPI · Cash on Delivery" last />
+      </Section>
+
+      <Section title="About">
+        <MenuRow icon="shield-checkmark-outline" label="Genuine products" hint="Sourced from trusted brands" />
+        <MenuRow icon="information-circle-outline" label="App version" hint={Constants.expoConfig?.version ?? '1.0.0'} last />
+      </Section>
+
+      <Pressable onPress={handleSignOut} style={({ pressed }) => [styles.signOutButton, pressed && { opacity: 0.7 }]}>
+        <Ionicons name="log-out-outline" size={18} color="#B3261E" />
+        <Text style={styles.signOutText}>Sign out</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function Stat({ label, value, onPress, highlight = false }: { label: string; value: string | null; onPress?: () => void; highlight?: boolean }) {
+  return (
+    <Pressable disabled={!onPress} onPress={onPress} style={[styles.stat, highlight && styles.statHighlight]}>
+      {value === null
+        ? <ActivityIndicator size="small" color={GREEN} style={{ height: 22 }} />
+        : <Text numberOfLines={1} adjustsFontSizeToFit style={styles.statValue}>{value}</Text>}
+      <Text style={styles.statLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Section({ title, action, children }: { title: string; action?: { label: string; icon: IoniconName; onPress: () => void }; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {action && (
+          <Pressable onPress={action.onPress} hitSlop={8} style={styles.sectionAction}>
+            <Ionicons name={action.icon} size={15} color={GREEN} />
+            <Text style={styles.sectionActionText}>{action.label}</Text>
+          </Pressable>
+        )}
+      </View>
+      <View style={styles.card}>{children}</View>
+    </View>
+  );
+}
+
+function DetailRow({ icon, label, value, last = false }: { icon: IoniconName; label: string; value: string; last?: boolean }) {
+  return (
+    <View style={[styles.row, last && styles.rowLast]}>
+      <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={GREEN} /></View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={styles.rowValue}>{value}</Text>
+      </View>
+    </View>
+  );
+}
+
+function MenuRow({ icon, label, hint, onPress, last = false }: { icon: IoniconName; label: string; hint?: string; onPress?: () => void; last?: boolean }) {
+  return (
+    <Pressable disabled={!onPress} onPress={onPress} style={({ pressed }) => [styles.row, last && styles.rowLast, pressed && { backgroundColor: '#F6F8FA' }]}>
+      <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={GREEN} /></View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.menuLabel}>{label}</Text>
+        {hint ? <Text style={styles.rowLabel}>{hint}</Text> : null}
+      </View>
+      {onPress && <Ionicons name="chevron-forward" size={18} color="#A0AAB2" />}
+    </Pressable>
+  );
+}
+
+type EditableDetails = { fullName: string; address: string; pinCode: string };
+
+// Name, address and PIN code can be changed here. Mobile number (used to sign in) and email stay as they are.
+function EditDetails({ initial, onCancel, onSave }: { initial: EditableDetails; onCancel: () => void; onSave: (changes: EditableDetails) => Promise<void> }) {
+  const [values, setValues] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const set = (field: keyof EditableDetails) => (text: string) => {
+    setValues((current) => ({ ...current, [field]: field === 'pinCode' ? text.replace(/\D/g, '').slice(0, 6) : text }));
+    setError(null);
+  };
+
+  const save = async () => {
+    const changes = { fullName: values.fullName.trim(), address: values.address.trim(), pinCode: values.pinCode.trim() };
+    if (changes.fullName.length < 2) return setError('Please enter your full name.');
+    if (changes.address.length < 5) return setError('Please enter your full delivery address.');
+    if (!/^\d{6}$/.test(changes.pinCode)) return setError('PIN code must be 6 digits.');
+
+    setSaving(true);
+    try {
+      await onSave(changes);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save your details. Please try again.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Edit details</Text>
+      </View>
+      <View style={[styles.card, styles.editCard]}>
+        <Field label="Full name" value={values.fullName} onChangeText={set('fullName')} autoCapitalize="words" />
+        <Field label="Delivery address" value={values.address} onChangeText={set('address')} multiline />
+        <Field label="PIN code" value={values.pinCode} onChangeText={set('pinCode')} keyboardType="number-pad" maxLength={6} />
+        <Text style={styles.editNote}>Your mobile number and email can't be changed here.</Text>
+
+        {error && (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle-outline" size={16} color="#B3261E" />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        )}
+
+        <View style={styles.editActions}>
+          <Pressable onPress={onCancel} disabled={saving} style={styles.cancelButton}>
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+          <Pressable onPress={save} disabled={saving} style={({ pressed }) => [styles.saveButton, (pressed || saving) && { opacity: 0.7 }]}>
+            {saving ? <ActivityIndicator size="small" color={DARK} /> : <Text style={styles.saveText}>Save changes</Text>}
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Field({ label, ...inputProps }: { label: string } & ComponentProps<typeof TextInput>) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput {...inputProps} style={[styles.input, inputProps.multiline && styles.inputMultiline]} placeholderTextColor="#A0AAB2" />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { backgroundColor: '#F6F8FA', flex: 1 },
+  content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
+  header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
+  roundButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
+  title: { color: DARK, fontSize: 21, fontWeight: '400' },
+
+  hero: { alignItems: 'center', backgroundColor: DARK, borderRadius: 20, flexDirection: 'row', gap: 14, overflow: 'hidden', padding: 18 },
+  // A soft gold circle peeking in from the corner
+  heroDecor: { backgroundColor: 'rgba(255, 193, 7, 0.18)', borderRadius: 90, height: 180, position: 'absolute', right: -60, top: -70, width: 180 },
+  avatar: { alignItems: 'center', backgroundColor: YELLOW, borderColor: 'rgba(255, 255, 255, 0.35)', borderRadius: 34, borderWidth: 3, height: 68, justifyContent: 'center', width: 68 },
+  avatarText: { color: DARK, fontSize: 24, fontWeight: '800' },
+  heroName: { color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
+  heroDetail: { color: 'rgba(255, 255, 255, 0.8)', fontSize: 13, marginTop: 2 },
+  memberPill: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: YELLOW, borderRadius: 999, flexDirection: 'row', gap: 4, marginTop: 8, paddingHorizontal: 9, paddingVertical: 3 },
+  memberText: { color: DARK, fontSize: 11, fontWeight: '700' },
+
+  statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  // Yellow tiles with green text; the highlighted one gets a green outline
+  stat: { alignItems: 'center', backgroundColor: YELLOW, borderColor: YELLOW, borderRadius: 14, borderWidth: 2, flex: 1, paddingHorizontal: 6, paddingVertical: 12 },
+  statHighlight: { borderColor: GREEN },
+  statValue: { color: GREEN, fontSize: 18, fontWeight: '700' },
+  statLabel: { color: DARK, fontSize: 11, marginTop: 2 },
+
+  section: { marginTop: 20 },
+  sectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 4 },
+  sectionTitle: { color: MUTED, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase' },
+  sectionAction: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  sectionActionText: { color: GREEN, fontSize: 13, fontWeight: '700' },
+  card: { backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+
+  row: { alignItems: 'center', borderBottomColor: '#F0F2F4', borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  rowLast: { borderBottomWidth: 0 },
+  rowIcon: { alignItems: 'center', backgroundColor: '#EAF5EC', borderRadius: 10, height: 34, justifyContent: 'center', width: 34 },
+  rowLabel: { color: MUTED, fontSize: 12 },
+  rowValue: { color: DARK, fontSize: 14, marginTop: 2 },
+  menuLabel: { color: DARK, fontSize: 14 },
+
+  addressRow: { borderBottomColor: '#F0F2F4', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  addressName: { color: DARK, fontSize: 13, fontWeight: '700' },
+  addressText: { color: MUTED, fontSize: 12, lineHeight: 17, marginTop: 2 },
+
+  editCard: { padding: 14 },
+  field: { marginBottom: 12 },
+  fieldLabel: { color: MUTED, fontSize: 12, marginBottom: 6 },
+  input: { backgroundColor: '#F6F8FA', borderColor: BORDER, borderRadius: 10, borderWidth: 1, color: DARK, fontSize: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  inputMultiline: { minHeight: 70, textAlignVertical: 'top' },
+  editNote: { color: MUTED, fontSize: 12 },
+  errorBox: { alignItems: 'center', backgroundColor: '#FFF5F5', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 10 },
+  errorText: { color: '#B3261E', flex: 1, fontSize: 13 },
+  editActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  cancelButton: { alignItems: 'center', borderColor: BORDER, borderRadius: 10, borderWidth: 1, flex: 1, justifyContent: 'center', paddingVertical: 12 },
+  cancelText: { color: DARK, fontSize: 14 },
+  saveButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 10, flex: 1, justifyContent: 'center', paddingVertical: 12 },
+  saveText: { color: DARK, fontSize: 14, fontWeight: '700' },
+
+  signOutButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#F3C7C3', borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 24, paddingVertical: 14 },
+  signOutText: { color: '#B3261E', fontSize: 15, fontWeight: '700' },
+});

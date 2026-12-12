@@ -23,8 +23,12 @@ export class Product {
   @Column('decimal', { precision: 10, scale: 2 })
   price: number;
 
+  // The average of customer reviews once there are any (see reviewCount); until then the starting value
   @Column('decimal', { precision: 2, scale: 1, default: 0 })
   rating: number;
+
+  @Column({ name: 'review_count', type: 'int', default: 0 })
+  reviewCount: number;
 
   @Column({ length: 10, nullable: true })
   emoji: string;

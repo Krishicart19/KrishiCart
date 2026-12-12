@@ -1,5 +1,20 @@
 import { Request, Response } from 'express';
-import { OrderService } from '../services/order.service';
+import { FIRST_ORDER_COUPON, OrderService, OrderValidationError } from '../services/order.service';
+import { REFERRAL } from '../services/referral.service';
+import { AppDataSource } from '../config/database';
+import { User } from '../entities/User';
+import { Order, ORDER_STATUSES } from '../entities/Order';
+
+// The signed-in customer, set by authMiddleware
+const currentUserId = (req: Request): string => (req as any).userId;
+
+// Loads an order only if it belongs to the signed-in customer; anyone else's order looks like it doesn't exist
+async function findOwnOrder(req: Request): Promise<Order | null> {
+  const id = parseInt(req.params.id);
+  if (Number.isNaN(id)) return null;
+  const order = await OrderService.findById(id);
+  return order && order.userId === currentUserId(req) ? order : null;
+}
 
 // UPI Configuration
 const UPI_CONFIG = {
@@ -11,22 +26,28 @@ const UPI_CONFIG = {
 export const OrderController = {
   async create(req: Request, res: Response): Promise<void> {
     try {
-      const { userId, userName, userMobile, deliveryAddress, pinCode, totalAmount, paymentMethod, items } = req.body;
+      // Any userId, price or total in the body is ignored: the order belongs to the signed-in customer and is priced on the server
+      const { userName, userMobile, deliveryAddress, pinCode, paymentMethod = 'UPI', items, couponCode } = req.body;
 
-      if (!userId || !userName || !userMobile || !deliveryAddress || !pinCode || !totalAmount || !items?.length) {
+      if (!userName || !userMobile || !deliveryAddress || !pinCode || !Array.isArray(items) || !items.length) {
         res.status(400).json({ error: 'Missing required fields' });
         return;
       }
 
+      if (paymentMethod !== 'UPI' && paymentMethod !== 'COD') {
+        res.status(400).json({ error: 'Invalid payment method' });
+        return;
+      }
+
       const order = await OrderService.create({
-        userId,
+        userId: currentUserId(req),
         userName,
         userMobile,
         deliveryAddress,
         pinCode,
-        totalAmount: parseFloat(totalAmount),
-        paymentMethod: paymentMethod || 'UPI',
-        items,
+        paymentMethod,
+        couponCode: typeof couponCode === 'string' && couponCode.trim() ? couponCode : undefined,
+        items: items.map((item: any) => ({ productId: item?.productId, quantity: item?.quantity, selectedVariants: item?.selectedVariants })),
       });
 
       // For COD orders, no payment details needed
@@ -53,6 +74,10 @@ export const OrderController = {
         },
       });
     } catch (error) {
+      if (error instanceof OrderValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
       console.error('Error creating order:', error);
       res.status(500).json({ error: 'Failed to create order' });
     }
@@ -60,8 +85,7 @@ export const OrderController = {
 
   async getById(req: Request, res: Response): Promise<void> {
     try {
-      const id = parseInt(req.params.id);
-      const order = await OrderService.findById(id);
+      const order = await findOwnOrder(req);
 
       if (!order) {
         res.status(404).json({ error: 'Order not found' });
@@ -86,17 +110,37 @@ export const OrderController = {
 
   async markPaymentSubmitted(req: Request, res: Response): Promise<void> {
     try {
-      const id = parseInt(req.params.id);
-      const order = await OrderService.markPaymentSubmitted(id);
+      const ownOrder = await findOwnOrder(req);
 
-      if (!order) {
+      if (!ownOrder) {
         res.status(404).json({ error: 'Order not found' });
         return;
       }
 
-      res.json(order);
+      res.json(await OrderService.markPaymentSubmitted(ownOrder.id));
     } catch (error) {
       res.status(500).json({ error: 'Failed to update order' });
+    }
+  },
+
+  // Whether the signed-in customer can still use the first-order coupon, plus what else comes off their next order:
+  // the referral bonus (a referred customer's first order) and their Krishi credit balance
+  async getFirstOrderCoupon(req: Request, res: Response): Promise<void> {
+    try {
+      const userId = currentUserId(req);
+      const [eligible, customer] = await Promise.all([
+        OrderService.isFirstOrder(userId),
+        AppDataSource.getRepository(User).findOne({ where: { id: userId } }),
+      ]);
+      res.json({
+        ...FIRST_ORDER_COUPON,
+        eligible,
+        referralBonus: eligible && customer?.referredBy ? REFERRAL.friendBonus : 0,
+        creditBalance: Number(customer?.creditBalance ?? 0),
+      });
+    } catch (error) {
+      console.error('Error checking first-order coupon:', error);
+      res.status(500).json({ error: 'Failed to check coupon' });
     }
   },
 
@@ -153,6 +197,11 @@ export const AdminOrderController = {
     try {
       const id = parseInt(req.params.id);
       const { orderStatus } = req.body;
+
+      if (!ORDER_STATUSES.includes(orderStatus)) {
+        res.status(400).json({ error: `Order status must be one of: ${ORDER_STATUSES.join(', ')}` });
+        return;
+      }
 
       const order = await OrderService.updateOrderStatus(id, orderStatus);
 

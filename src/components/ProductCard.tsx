@@ -1,6 +1,13 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { Animated, Easing, Image, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import type { HostInstance } from 'react-native';
+import { Text } from './Typography';
 
 import { Product } from '../types/catalog';
+import { AddToCartControl } from './AddToCartControl';
+import { sellingPrice } from '../utils/pricing';
+import { isLowStock } from '../utils/stock';
+import { useFlyToCart } from '../context/FlyToCartContext';
 
 type ProductCardProps = {
   product: Product;
@@ -8,17 +15,41 @@ type ProductCardProps = {
   onAdd: (product: Product) => void;
   onChangeQuantity: (productId: string, change: number) => void;
   onOpen: (product: Product) => void;
+  compact?: boolean;
+  // Stretches the image out to the card's edges, for the biggest picture in narrow grid cards
+  fullBleedImage?: boolean;
+  style?: StyleProp<ViewStyle>;
 };
 
-export function ProductCard({ product, quantity, onAdd, onChangeQuantity, onOpen }: ProductCardProps) {
+// The "% OFF" badge fades between these two whitish-yellow shades and back, over and over.
+// One animation is shared by every badge, so they all change together and it costs the same for any number of cards.
+const BADGE_COLORS = ['#FFFBE6', '#FFE27A'];
+const BADGE_FADE_MS = 600;
+const badgeFade = new Animated.Value(0);
+const badgeBackground = badgeFade.interpolate({ inputRange: [0, 1], outputRange: BADGE_COLORS });
+Animated.loop(
+  Animated.sequence([
+    Animated.timing(badgeFade, { toValue: 1, duration: BADGE_FADE_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+    Animated.timing(badgeFade, { toValue: 0, duration: BADGE_FADE_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+  ]),
+).start();
+
+export function ProductCard({ product, quantity, onAdd, onChangeQuantity, onOpen, compact = false, fullBleedImage = false, style }: ProductCardProps) {
   const hasDiscount = Boolean(product.discount && product.discount > 0);
-  const discountedPrice = hasDiscount
-    ? Math.round(product.price * (1 - product.discount! / 100))
-    : product.price;
+  const discountedPrice = sellingPrice(product);
+  const lowStock = isLowStock(product);
+  const flyToCart = useFlyToCart();
+  const imageRef = useRef<HostInstance>(null);
+
+  // The first add sends the picture flying into the cart bar
+  const add = () => {
+    onAdd(product);
+    flyToCart?.flyToCart(imageRef.current, product.imageUrl);
+  };
 
   return (
-    <Pressable onPress={() => onOpen(product)} style={styles.card}>
-      <View style={styles.imageContainer}>
+    <Pressable onPress={() => onOpen(product)} style={[styles.card, compact && styles.compactCard, style]}>
+      <View ref={imageRef} collapsable={false} style={[styles.imageContainer, fullBleedImage && styles.fullBleedImageContainer]}>
         {product.imageUrl ? (
           <Image source={{ uri: product.imageUrl }} style={styles.productImage} resizeMode="contain" />
         ) : (
@@ -27,40 +58,28 @@ export function ProductCard({ product, quantity, onAdd, onChangeQuantity, onOpen
           </View>
         )}
         {hasDiscount && (
-          <View style={styles.discountBadge}>
-            <Text style={styles.discountText}>{product.discount}% OFF</Text>
-          </View>
+          <Animated.View style={[styles.discountBadge, compact && styles.compactDiscountBadge, { backgroundColor: badgeBackground }]}>
+            <Text style={[styles.discountText, compact && styles.compactDiscountText]}>{product.discount}% OFF</Text>
+          </Animated.View>
         )}
       </View>
-      <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
+      <Text numberOfLines={2} style={[styles.name, compact && styles.compactName]}>{product.name}</Text>
       <Text style={styles.unit}>{product.unit}</Text>
       <View style={styles.ratingRow}>
-        <Text style={styles.rating}>★ {product.rating}</Text>
+        <Text style={styles.rating}>★ {product.rating}{product.reviewCount ? <Text style={styles.reviewCount}> ({product.reviewCount})</Text> : null}</Text>
+        {lowStock && <Text style={styles.lowStock}>Only {product.stock} left</Text>}
       </View>
+      <View style={styles.priceRow}>
+        <Text style={[styles.price, compact && styles.compactPrice]}>₹{discountedPrice}</Text>
+        {hasDiscount && <Text style={styles.originalPrice}>₹{product.price}</Text>}
+      </View>
+      {/* Full card width, so the « − qty + » bar has room once the product is in the cart */}
       <View style={styles.footer}>
-        {hasDiscount ? (
-          <View style={styles.priceContainer}>
-            <Text style={styles.price}>₹{discountedPrice}</Text>
-            <Text style={styles.originalPrice}>₹{product.price}</Text>
-          </View>
-        ) : (
-          <Text style={styles.price}>₹{product.price}</Text>
-        )}
-        {quantity > 0 ? (
-          <View style={styles.quantityControl}>
-            <Pressable onPress={() => onChangeQuantity(product.id, -1)} style={styles.quantityButton}>
-              <Text style={styles.quantityButtonText}>−</Text>
-            </Pressable>
-            <Text style={styles.quantity}>{quantity}</Text>
-            <Pressable onPress={() => onChangeQuantity(product.id, 1)} style={styles.quantityButton}>
-              <Text style={styles.quantityButtonText}>+</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Pressable onPress={() => onAdd(product)} style={styles.addButton}>
-            <Text style={styles.addButtonText}>Add</Text>
-          </Pressable>
-        )}
+        <AddToCartControl
+          quantity={quantity}
+          onAdd={add}
+          onChangeQuantity={(change) => onChangeQuantity(product.id, change)}
+        />
       </View>
     </Pressable>
   );
@@ -69,14 +88,11 @@ export function ProductCard({ product, quantity, onAdd, onChangeQuantity, onOpen
 const styles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
     borderRadius: 12,
-    padding: 8,
+    borderWidth: 1,
+    padding: 6,
     width: 170,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
     marginBottom: 12,
   },
   imageContainer: {
@@ -84,21 +100,29 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 4,
     position: 'relative',
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#F0F0F0',
+    borderColor: '#E8EDF2',
+  },
+  // Cancels the card's padding on three sides, so the image spans the card's full width
+  fullBleedImageContainer: {
+    borderTopLeftRadius: 11,
+    borderTopRightRadius: 11,
+    marginBottom: 6,
+    marginHorizontal: -6,
+    marginTop: -6,
   },
   productImage: {
-    width: '85%',
-    height: '85%',
+    width: '100%',
+    height: '100%',
   },
   noImage: {
     width: '100%',
     height: '100%',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -108,26 +132,29 @@ const styles = StyleSheet.create({
   },
   discountBadge: {
     position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: '#E53935',
+    top: 6,
+    left: 6,
+    borderColor: '#F2C94C',
     borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    borderWidth: 1,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
   },
-  discountText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
-  name: { color: '#173B2B', fontSize: 14, fontWeight: '600', height: 36, lineHeight: 18 },
-  unit: { color: '#738078', fontSize: 11, marginTop: 2 },
-  ratingRow: { marginTop: 4 },
-  rating: { color: '#C67800', fontSize: 12, fontWeight: '700' },
-  footer: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
-  priceContainer: { flexDirection: 'column' },
-  price: { color: '#173B2B', fontSize: 16, fontWeight: '800' },
-  originalPrice: { color: '#999', fontSize: 11, textDecorationLine: 'line-through' },
-  addButton: { backgroundColor: '#1D7A46', borderRadius: 6, paddingHorizontal: 14, paddingVertical: 6 },
-  addButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  quantityControl: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  quantityButton: { alignItems: 'center', backgroundColor: '#E8F0EA', borderRadius: 6, height: 28, justifyContent: 'center', width: 28 },
-  quantityButtonText: { color: '#173B2B', fontSize: 16, fontWeight: '600' },
-  quantity: { color: '#173B2B', fontSize: 14, fontWeight: '700', minWidth: 20, textAlign: 'center' },
+  discountText: { color: '#C62828', fontSize: 8, fontWeight: '700' },
+  name: { color: '#173B2B', fontSize: 12, fontWeight: '400', height: 30, lineHeight: 15 },
+  unit: { color: '#738078', fontSize: 10, marginTop: 1 },
+  ratingRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  lowStock: { color: '#C62828', fontSize: 10, fontWeight: '700' },
+  reviewCount: { color: '#738078' },
+  rating: { color: '#C67800', fontSize: 10, fontWeight: '400' },
+  priceRow: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 3 },
+  footer: { marginTop: 6 },
+  price: { color: '#173B2B', fontSize: 13, fontWeight: '400' },
+  originalPrice: { color: '#999', fontSize: 9, textDecorationLine: 'line-through' },
+  // Compact variant: sized to match the 4-per-row category tiles
+  compactCard: { borderRadius: 14, margin: 3, marginBottom: 6, padding: 3, width: '23%' },
+  compactDiscountBadge: { left: 3, paddingHorizontal: 3, paddingVertical: 1, top: 3 },
+  compactDiscountText: { fontSize: 7 },
+  compactName: { fontSize: 10, height: 26, lineHeight: 13 },
+  compactPrice: { fontSize: 12 },
 });

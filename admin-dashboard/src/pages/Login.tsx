@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate, Navigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useNavigate, Navigate } from 'react-router-dom';
+import { useAuth } from '../context/useAuth';
 
 export function Login() {
   const { login, isAuthenticated, isLoading } = useAuth();
@@ -94,10 +94,7 @@ export function Login() {
             </button>
 
             <p className="text-center text-sm text-gray-600 mt-4">
-              Don't have an account?{' '}
-              <Link to="/signup" className="text-[#173B2B] font-semibold hover:underline">
-                Sign Up
-              </Link>
+              Need an account? Ask the store owner to add you.
             </p>
           </form>
         </div>

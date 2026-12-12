@@ -67,6 +67,42 @@ export const AdminUploadController = {
     }
   },
 
+  // Wide banner for sliding ads: scaled down to at most 1200px across, never cropped
+  async uploadPromotionImage(req: Request, res: Response): Promise<void> {
+    try {
+      const file = req.file;
+
+      if (!file) {
+        res.status(400).json({ error: 'No file uploaded' });
+        return;
+      }
+
+      const result = await cloudinary.uploader.upload(file.path, {
+        folder: 'krishicart/promotions',
+        public_id: `promotion-${Date.now()}`,
+        transformation: [
+          { width: 1200, crop: 'limit' },
+          { quality: 'auto' },
+          { fetch_format: 'auto' },
+        ],
+      });
+
+      fs.unlinkSync(file.path);
+
+      res.status(201).json({
+        message: 'Image uploaded successfully',
+        url: result.secure_url,
+        cloudinaryId: result.public_id,
+      });
+    } catch (error) {
+      console.error('Promotion image upload error:', error);
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      res.status(500).json({ error: 'Failed to upload image' });
+    }
+  },
+
   async uploadCategoryImage(req: Request, res: Response): Promise<void> {
     try {
       const file = req.file;

@@ -1,20 +1,31 @@
 import { NavLink } from 'react-router-dom';
 import {
   HomeIcon,
+  ShoppingBagIcon,
   CubeIcon,
   TagIcon,
+  MegaphoneIcon,
+  UsersIcon,
   ArrowRightOnRectangleIcon,
 } from '@heroicons/react/24/outline';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const navigation = [
   { name: 'Dashboard', href: '/', icon: HomeIcon },
+  { name: 'Orders', href: '/orders', icon: ShoppingBagIcon },
   { name: 'Products', href: '/products', icon: CubeIcon },
   { name: 'Categories', href: '/categories', icon: TagIcon },
+  { name: 'Promotions', href: '/promotions', icon: MegaphoneIcon },
+];
+
+// Managing admin accounts is for the owner only
+const ownerNavigation = [
+  { name: 'Admins', href: '/admins', icon: UsersIcon },
 ];
 
 export function Sidebar() {
   const { admin, logout } = useAuth();
+  const links = admin?.role === 'owner' ? [...navigation, ...ownerNavigation] : navigation;
 
   return (
     <aside className="w-64 bg-white border-r border-gray-200 flex flex-col">
@@ -27,7 +38,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 p-4 space-y-1">
-        {navigation.map((item) => (
+        {links.map((item) => (
           <NavLink
             key={item.name}
             to={item.href}

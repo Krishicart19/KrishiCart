@@ -7,6 +7,7 @@ export interface CreateCategoryData {
   id: string;
   name: string;
   icon?: string;
+  parentId?: string | null;
 }
 
 export const AdminCategoryService = {
@@ -41,6 +42,7 @@ export const AdminCategoryService = {
 
     if (data.name) category.name = data.name;
     if (data.icon !== undefined) category.icon = data.icon;
+    if (data.parentId !== undefined) category.parentId = data.parentId || null;
 
     return repo.save(category);
   },

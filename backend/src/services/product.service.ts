@@ -1,5 +1,7 @@
 import { AppDataSource } from '../config/database';
+import { In } from 'typeorm';
 import { Product } from '../entities/Product';
+import { OrderItem } from '../entities/OrderItem';
 
 const productRepository = () => AppDataSource.getRepository(Product);
 
@@ -31,18 +33,33 @@ export const ProductService = {
       .getMany();
   },
 
-  async create(data: Partial<Product>): Promise<Product> {
-    const product = productRepository().create(data);
-    return productRepository().save(product);
-  },
+  // Products ranked by units sold across all non-cancelled orders; while there are few orders,
+  // the list is topped up with the highest-rated products so it is never short
+  async findBestSellers(limit: number): Promise<Product[]> {
+    const sales: { productId: string; sold: string }[] = await AppDataSource.getRepository(OrderItem)
+      .createQueryBuilder('item')
+      .innerJoin('item.order', 'order')
+      .select('item.productId', 'productId')
+      .addSelect('SUM(item.quantity)', 'sold')
+      .where('order.orderStatus != :cancelled', { cancelled: 'cancelled' })
+      .groupBy('item.productId')
+      .orderBy('sold', 'DESC')
+      .limit(limit)
+      .getRawMany();
 
-  async update(id: string, data: Partial<Product>): Promise<Product | null> {
-    await productRepository().update(id, data);
-    return this.findById(id);
-  },
+    const soldIds = sales.map((row) => row.productId);
+    const sold = soldIds.length ? await productRepository().findBy({ id: In(soldIds) }) : [];
+    // findBy does not keep the ranking order, so restore it (products deleted since being ordered drop out)
+    const ranked = soldIds
+      .map((id) => sold.find((product) => product.id === id))
+      .filter((product): product is Product => product !== undefined);
+    if (ranked.length >= limit) return ranked;
 
-  async delete(id: string): Promise<boolean> {
-    const result = await productRepository().delete(id);
-    return (result.affected ?? 0) > 0;
+    const topRated = await productRepository().find({ order: { rating: 'DESC' }, take: limit * 2 });
+    for (const product of topRated) {
+      if (ranked.length >= limit) break;
+      if (!ranked.some((p) => p.id === product.id)) ranked.push(product);
+    }
+    return ranked;
   },
 };

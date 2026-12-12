@@ -83,6 +83,11 @@ export function Categories() {
                     </div>
                     <div>
                       <h3 className="font-medium text-gray-900">{category.name}</h3>
+                      <p className="text-xs text-gray-500">
+                        {category.parentId
+                          ? `Under ${categories.find((c) => c.id === category.parentId)?.name || category.parentId}`
+                          : 'Main category'}
+                      </p>
                       <p className="text-sm text-gray-500">
                         {getProductCount(category.id)} products
                       </p>

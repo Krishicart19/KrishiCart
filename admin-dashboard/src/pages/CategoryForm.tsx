@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeftIcon } from '@heroicons/react/24/outline';
 import { adminApi } from '../api/adminApi';
+import type { Category } from '../api/adminApi';
 
 const commonEmojis = ['🌾', '🚜', '🌱', '🌿', '💧', '⚙️', '🛠️', '🏗️', '🧱', '🎨', '🛡️', '🪵', '📎', '🔩', '🧰', '🛏️', '🔒', '⚡', '🔌', '💡', '🚿', '🚰', '🧯', '🛁', '🪑'];
 
@@ -10,7 +11,7 @@ export function CategoryForm() {
   const navigate = useNavigate();
   const isEdit = Boolean(id);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -18,17 +19,25 @@ export function CategoryForm() {
     id: '',
     name: '',
     icon: '📦',
+    parentId: '',
   });
+  const [mainCategories, setMainCategories] = useState<Category[]>([]);
+
+  useEffect(() => {
+    adminApi.getCategories()
+      .then((categories) => setMainCategories(categories.filter((c) => !c.parentId && c.id !== 'all' && c.id !== id)))
+      .catch(console.error);
+  }, [id]);
 
   useEffect(() => {
     if (isEdit && id) {
-      setLoading(true);
       adminApi.getCategory(id)
         .then((category) => {
           setFormData({
             id: category.id,
             name: category.name,
             icon: category.icon || '📦',
+            parentId: category.parentId || '',
           });
         })
         .catch(() => setError('Category not found'))
@@ -36,7 +45,7 @@ export function CategoryForm() {
     }
   }, [id, isEdit]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
@@ -63,9 +72,10 @@ export function CategoryForm() {
         await adminApi.updateCategory(id, {
           name: formData.name,
           icon: formData.icon,
+          parentId: formData.parentId || null,
         });
       } else {
-        await adminApi.createCategory(formData);
+        await adminApi.createCategory({ ...formData, parentId: formData.parentId || null });
       }
 
       navigate('/categories');
@@ -128,6 +138,24 @@ export function CategoryForm() {
               disabled={isEdit}
             />
             <p className="text-xs text-gray-500 mt-1">Used in URLs and API. Cannot be changed after creation.</p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Parent Category</label>
+            <select
+              name="parentId"
+              value={formData.parentId}
+              onChange={handleChange}
+              className="input-field"
+            >
+              <option value="">None (main category)</option>
+              {mainCategories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.icon} {category.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-500 mt-1">Main categories show on the app's Home tab; subcategories show under their parent.</p>
           </div>
 
           <div>

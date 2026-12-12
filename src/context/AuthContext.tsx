@@ -76,7 +76,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = useCallback(async (data: Partial<SignUpData>) => {
     if (!token) throw new Error('Not authenticated');
-    const updatedUser = await api.updateProfile(token, data);
+    const { token: newToken, ...updatedUser } = await api.updateProfile(token, data);
+    // A password change revokes the old token and sends a replacement, so this device stays signed in
+    if (newToken) {
+      await AsyncStorage.setItem(TOKEN_KEY, newToken);
+      setToken(newToken);
+    }
     await AsyncStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
     setUser(updatedUser);
   }, [token]);

@@ -15,6 +15,9 @@ export class Category {
   @Column({ name: 'image_url', length: 500, nullable: true })
   imageUrl: string;
 
+  @Column({ name: 'parent_id', type: 'varchar', length: 50, nullable: true })
+  parentId: string | null;
+
   @OneToMany(() => Product, (product) => product.category)
   products: Product[];
 }
