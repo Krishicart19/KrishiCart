@@ -18,7 +18,7 @@ async function findOwnOrder(req: Request): Promise<Order | null> {
 
 // UPI Configuration
 const UPI_CONFIG = {
-  upiId: '8971167050-2@ybl',
+  upiId: 'anikivi.atmanand@ibl',
   businessName: 'KrishiCart',
   currency: 'INR',
 };

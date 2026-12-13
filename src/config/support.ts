@@ -3,7 +3,7 @@ import { translateNow } from '../i18n/LanguageContext';
 
 // The shop's 10-digit mobile number, used for both WhatsApp and calls, e.g. '9876543210'.
 // While it is empty the WhatsApp and Call buttons stay hidden everywhere
-export const SHOP_PHONE: string = '';
+export const SHOP_PHONE: string = '8970593947';
 
 export const hasShopPhone = /^\d{10}$/.test(SHOP_PHONE);
 

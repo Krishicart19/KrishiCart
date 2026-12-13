@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { HeaderWave } from './HeaderWave';
 import type { DimensionValue, StyleProp, ViewStyle } from 'react-native';
 
 // One pulse shared by every placeholder on screen, so they all breathe together and it costs the same for any number
@@ -29,6 +30,7 @@ export function HomeSkeleton() {
   return (
     <View style={styles.home}>
       <View style={styles.header}>
+        <HeaderWave />
         <View style={styles.row}>
           <Skeleton width={130} height={28} style={styles.headerBlock} />
           <Skeleton width={46} height={46} radius={14} style={styles.headerBlock} />

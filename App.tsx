@@ -32,6 +32,7 @@ import { DealsCountdown } from './src/components/DealsCountdown';
 import { TrustStrip } from './src/components/TrustStrip';
 import { categoryTint } from './src/config/categoryColors';
 import { ProductRail } from './src/components/ProductRail';
+import { HEADER_WAVE_HEIGHT, HeaderWave } from './src/components/HeaderWave';
 import { PromoTicker } from './src/components/PromoTicker';
 import { SplashIntro } from './src/components/SplashIntro';
 import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
@@ -1177,7 +1178,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
     <View style={styles.page}>
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={[styles.categorySections, { paddingTop: headerHeight + 12 }, cart.length > 0 ? styles.clearOfCartBar : styles.clearOfTabStrip]}
+        contentContainerStyle={[styles.categorySections, { paddingTop: headerHeight + HEADER_WAVE_HEIGHT + 8 }, cart.length > 0 ? styles.clearOfCartBar : styles.clearOfTabStrip]}
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
@@ -1282,6 +1283,8 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
             <BrandBar onOpenProfile={onOpenProfile} />
           </Animated.View>
           <View style={styles.floatingHeaderSearch} onLayout={(event) => setSearchHeight(event.nativeEvent.layout.height)}>
+            {/* Hidden behind the running note on Home until that fades out */}
+            <HeaderWave />
             <HintedSearchBox
               searchText={searchText}
               onSearchChange={onSearchChange}
@@ -1312,6 +1315,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
           {showTicker && (
             <Animated.View pointerEvents="none" style={[styles.floatingHeaderTicker, { opacity: headerFade }]} onLayout={(event) => setTickerHeight(event.nativeEvent.layout.height)}>
               <PromoTicker messages={promotions.tickerMessages} />
+              <HeaderWave />
             </Animated.View>
           )}
         </Animated.View>
