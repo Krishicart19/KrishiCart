@@ -1,6 +1,6 @@
 ﻿import { StatusBar } from 'expo-status-bar';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { FONT_FAMILY, Text, TextInput } from './src/components/Typography';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -34,6 +34,8 @@ import { categoryTint } from './src/config/categoryColors';
 import { ProductRail } from './src/components/ProductRail';
 import { HEADER_WAVE_HEIGHT, HeaderWave } from './src/components/HeaderWave';
 import { PromoTicker } from './src/components/PromoTicker';
+import { VoiceButton } from './src/components/VoiceButton';
+import { CheckoutOutcome, VoiceSystem } from './src/components/VoiceSystem';
 import { SplashIntro } from './src/components/SplashIntro';
 import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
 import { deliveryFeeFor } from './src/config/delivery';
@@ -98,6 +100,23 @@ function MainApp() {
   // Sign in / sign up open over the current screen; a guest who tried to check out continues to checkout once signed in
   const [authScreen, setAuthScreen] = useState<'signin' | 'signup' | 'forgot' | null>(null);
   const checkoutAfterSignInRef = useRef(false);
+  // The voice assistant, opened from the symbol in the header. While it takes the customer through checkout,
+  // voiceCheckout is on and what to call when that ends is kept in the ref
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceCheckout, setVoiceCheckout] = useState(false);
+  const voiceCheckoutDoneRef = useRef<((outcome: CheckoutOutcome) => void) | null>(null);
+
+  // Checkout reached the payment step, needs something filled in, or was left (null)
+  const finishVoiceCheckout = useCallback((outcome: CheckoutOutcome) => {
+    setVoiceCheckout(false);
+    voiceCheckoutDoneRef.current?.(outcome);
+    voiceCheckoutDoneRef.current = null;
+  }, []);
+
+  const closeVoice = useCallback(() => {
+    setVoiceOpen(false);
+    finishVoiceCheckout(null);
+  }, [finishVoiceCheckout]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -169,6 +188,11 @@ function MainApp() {
   // Handle Android back button
   useEffect(() => {
     const handleBackPress = () => {
+      // The voice assistant closes first; while sign in covers it, Back leaves sign in and ends it too
+      if (voiceOpen) {
+        closeVoice();
+        if (!authScreen) return true;
+      }
       // If sign in / sign up is open, close it
       if (authScreen) {
         checkoutAfterSignInRef.current = false;
@@ -226,7 +250,7 @@ function MainApp() {
       const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
       return () => subscription.remove();
     }
-  }, [authScreen, checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText]);
+  }, [authScreen, checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText, voiceOpen, closeVoice]);
 
   // Sync app state changes to navigation stack on web
   useEffect(() => {
@@ -344,16 +368,18 @@ function MainApp() {
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
   const cartTotal = cart.reduce((total, item) => total + item.quantity * sellingPrice(item), 0);
 
-  const addToCart = useCallback((product: Product) => {
+  const addQuantity = useCallback((product: Product, quantity: number) => {
     setAddedNotice({ key: Date.now(), name: product.name });
     setCart((currentCart) => {
       const existingItem = currentCart.find((item) => item.id === product.id);
       if (existingItem) {
-        return currentCart.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+        return currentCart.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + quantity } : item);
       }
-      return [...currentCart, { ...product, quantity: 1 }];
+      return [...currentCart, { ...product, quantity }];
     });
   }, []);
+
+  const addToCart = useCallback((product: Product) => addQuantity(product, 1), [addQuantity]);
 
   const changeQuantity = useCallback((productId: string, change: number) => {
     setCart((currentCart) => currentCart
@@ -538,6 +564,7 @@ function MainApp() {
           covered={Boolean(selectedMainCategory || selectedCategory || selectedProduct)}
           cart={cart}
           onOpenProfile={() => changeTab('profile')}
+          onOpenVoice={() => setVoiceOpen(true)}
           onOpenCategory={openCategory}
           searchText={searchText}
           onSearchChange={setSearchText}
@@ -619,7 +646,35 @@ function MainApp() {
   function closeAuth() {
     checkoutAfterSignInRef.current = false;
     setAuthScreen(null);
+    if (voiceOpen) closeVoice();
   }
+
+  // What the voice assistant can do; each one shows the matching screen, so the customer can follow along
+  const voiceActions = {
+    showProduct: (product: Product) => {
+      setCheckoutOpen(false);
+      setCartScreenOpen(false);
+      if (activeTab !== 'home' && activeTab !== 'categories') setActiveTab('home');
+      setSelectedProduct(product);
+    },
+    addProduct: addQuantity,
+    setQuantity: (product: Product, quantity: number) => setCart((currentCart) => currentCart
+      .map((item) => item.id === product.id ? { ...item, quantity } : item)
+      .filter((item) => item.quantity > 0)),
+    openCart: () => {
+      setCheckoutOpen(false);
+      setCartScreenOpen(true);
+    },
+    goTo: (tab: 'home' | 'orders') => {
+      setCheckoutOpen(false);
+      changeTab(tab);
+    },
+    startCheckout: () => new Promise<CheckoutOutcome>((resolve) => {
+      voiceCheckoutDoneRef.current = resolve;
+      setVoiceCheckout(true);
+      openCheckout();
+    }),
+  };
 
   if (loading) {
     // The shape of Home in grey, so the page appears to fill in rather than pop in after a spinner
@@ -666,7 +721,9 @@ function MainApp() {
           cart={cart}
           total={cartTotal}
           orderData={currentOrder}
-          onBack={() => { setCheckoutOpen(false); setCartScreenOpen(true); }}
+          autopilot={voiceCheckout}
+          onAutopilotDone={finishVoiceCheckout}
+          onBack={() => { finishVoiceCheckout(null); setCheckoutOpen(false); setCartScreenOpen(true); }}
           onOrderComplete={handleOrderComplete}
           onViewOrders={handleViewOrders}
           onClearCart={clearCart}
@@ -690,6 +747,18 @@ function MainApp() {
             />
           )}
         </FlyToCartProvider>
+      )}
+      {voiceOpen && (
+        <VoiceSystem
+          products={products}
+          categories={categories}
+          cart={cart}
+          productOnScreen={selectedProduct}
+          isAuthenticated={isAuthenticated}
+          hidden={authScreen !== null}
+          actions={voiceActions}
+          onClose={closeVoice}
+        />
       )}
     </SafeAreaView>
   );
@@ -867,7 +936,6 @@ function CartBar({ count, onPress }: { count: number; onPress: () => void }) {
       <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View cart, ${count} ${count === 1 ? 'item' : 'items'}`} style={({ pressed }) => [styles.cartBar, pressed && styles.cartBarPressed]}>
         <View ref={iconRef} collapsable={false} style={styles.cartBarIcon}>
           <Animated.View style={{ transform: [{ rotate }] }}>
-            {/* Same cart as the KrishiCart opening logo */}
             <MaterialCommunityIcons name="cart" size={28} color="#173B2B" />
           </Animated.View>
           <Animated.View style={[styles.cartCountBadge, { transform: [{ scale: badgeScale }] }]}>
@@ -881,20 +949,6 @@ function CartBar({ count, onPress }: { count: number; onPress: () => void }) {
         <Ionicons name="chevron-forward" size={18} color="#173B2B" />
       </Pressable>
     </Animated.View>
-  );
-}
-
-// Lord Jagannath's simple "o!o" symbol: two big round rings for eyes with the tilak, drawn like a "!", between them
-function JagannathEmblem() {
-  return (
-    <View style={styles.jagannathMark} accessibilityRole="image" accessibilityLabel="Lord Jagannath">
-      <View style={styles.jagannathEye} />
-      <View style={styles.jagannathTilak}>
-        <View style={styles.jagannathTilakLine} />
-        <View style={styles.jagannathTilakDot} />
-      </View>
-      <View style={styles.jagannathEye} />
-    </View>
   );
 }
 
@@ -953,22 +1007,24 @@ function LanguageButton() {
 }
 
 // Logo, profile button and delivery PIN code: the part of the header that scrolls away on Home
-function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
+function BrandBar({ onOpenProfile, onOpenVoice }: { onOpenProfile: () => void; onOpenVoice: () => void; }) {
   const { user } = useAuth();
+  // On the narrowest phones a smaller name leaves room for the voice button in the middle
+  const narrow = useWindowDimensions().width < 350;
 
   return (
     <>
       <View style={styles.headerRow}>
         <View style={styles.brandBox}>
-          <Text style={styles.brandText}>Krishi</Text>
-          <Text style={[styles.brandText, styles.brandAccent]}>Cart</Text>
+          <Text style={[styles.brandText, narrow && styles.brandTextNarrow]}>Krishi</Text>
+          <Text style={[styles.brandText, styles.brandAccent, narrow && styles.brandTextNarrow]}>Cart</Text>
         </View>
 
         <View style={{ flex: 1 }} />
 
         {/* Centred on the screen rather than in the gap, since the logo is wider than the profile button */}
-        <View pointerEvents="none" style={styles.headerEmblemSlot}>
-          <JagannathEmblem />
+        <View pointerEvents="box-none" style={styles.headerEmblemSlot}>
+          <VoiceButton onPress={onOpenVoice} />
         </View>
 
         <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
@@ -1076,7 +1132,7 @@ function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (categor
   );
 }
 
-function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; cart: CartItem[]; onOpenProfile: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
+function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenVoice, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; cart: CartItem[]; onOpenProfile: () => void; onOpenVoice: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
   const searchingProducts = searchText.trim().length > 0;
 
   // Home rails: the biggest current discounts, and the most-sold products from the backend
@@ -1280,7 +1336,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
       {!covered && (
         <Animated.View style={[styles.floatingHeader, { transform: [{ translateY: headerTranslate }] }]}>
           <Animated.View style={[styles.floatingHeaderBrand, { opacity: headerFade }]} onLayout={(event) => setBrandHeight(event.nativeEvent.layout.height)}>
-            <BrandBar onOpenProfile={onOpenProfile} />
+            <BrandBar onOpenProfile={onOpenProfile} onOpenVoice={onOpenVoice} />
           </Animated.View>
           <View style={styles.floatingHeaderSearch} onLayout={(event) => setSearchHeight(event.nativeEvent.layout.height)}>
             {/* Hidden behind the running note on Home until that fades out */}
@@ -1464,10 +1520,17 @@ const UPI_APPS: UPIApp[] = [
   { id: 'bhim', name: 'BHIM', icon: '🟠', packageName: 'in.org.npci.upiapp', scheme: 'upi' },
 ];
 
-function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onViewOrders, onClearCart }: {
+// How long the voice assistant rests on each checkout step, so the customer can see it
+const AUTOPILOT_STEP_MS = 900;
+
+function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, onBack, onOrderComplete, onViewOrders, onClearCart }: {
   cart: CartItem[];
   total: number;
   orderData: CreateOrderResponse | null;
+  // Moves through the summary and saved address by itself and stops at the payment method, which is always the customer's
+  // own choice: it never places the order
+  autopilot: boolean;
+  onAutopilotDone: (outcome: CheckoutOutcome) => void;
   onBack: () => void;
   onOrderComplete: () => void;
   onViewOrders: () => void;
@@ -1510,21 +1573,35 @@ function CheckoutScreen({ cart, total, orderData, onBack, onOrderComplete, onVie
     setPaymentStep('address');
   };
 
-  const handleProceedToPayment = () => {
+  // What is wrong with the delivery details, as a title and message, or null when they are complete
+  const deliveryProblem = (): [string, string] | null => {
     if (!deliveryName.trim() || !deliveryMobile.trim() || !deliveryAddress.trim() || !deliveryPinCode.trim()) {
-      showMessage('Missing Details', 'Please fill in all delivery details');
-      return;
+      return ['Missing Details', 'Please fill in all delivery details'];
     }
-    if (deliveryMobile.length < 10) {
-      showMessage('Invalid Mobile', 'Please enter a valid 10-digit mobile number');
-      return;
-    }
-    if (deliveryPinCode.length < 6) {
-      showMessage('Invalid PIN Code', 'Please enter a valid 6-digit PIN code');
-      return;
-    }
-    setPaymentStep('selectPayment');
+    if (deliveryMobile.length < 10) return ['Invalid Mobile', 'Please enter a valid 10-digit mobile number'];
+    if (deliveryPinCode.length < 6) return ['Invalid PIN Code', 'Please enter a valid 6-digit PIN code'];
+    return null;
   };
+
+  const handleProceedToPayment = () => {
+    const problem = deliveryProblem();
+    if (problem) showMessage(...problem);
+    else setPaymentStep('selectPayment');
+  };
+
+  useEffect(() => {
+    if (!autopilot) return;
+    const timer = setTimeout(() => {
+      if (paymentStep === 'review') setPaymentStep('address');
+      else if (paymentStep === 'address') {
+        if (deliveryProblem()) onAutopilotDone({ at: 'address' });
+        else setPaymentStep('selectPayment');
+      } else if (paymentStep === 'selectPayment') onAutopilotDone({ at: 'payment', toPay });
+    }, paymentStep === 'selectPayment' ? 300 : AUTOPILOT_STEP_MS);
+    return () => clearTimeout(timer);
+    // Runs again when an amount changes, so the total passed on is the one on screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autopilot, paymentStep, toPay, onAutopilotDone]);
 
   const handlePlaceOrder = async () => {
     if (!user || !token) {
@@ -2416,7 +2493,7 @@ export default function App() {
   );
 }
 
-// Same yellow as the opening splash screen
+// The shop's yellow
 const HEADER_YELLOW = '#FFD60A';
 
 const styles = StyleSheet.create({
@@ -2436,11 +2513,12 @@ const styles = StyleSheet.create({
   floatingHeaderTicker: { backgroundColor: HEADER_YELLOW, paddingBottom: 10, paddingHorizontal: SCREEN_GUTTER },
   statusBarHeader: { backgroundColor: HEADER_YELLOW, left: 0, position: 'absolute', right: 0, top: 0 },
   headerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  // Same lettering as the opening logo animation (dark green "Krishi", green "Cart") on the white header.
+  // Dark green "Krishi", green "Cart"
   // A yellow rounded box behind the name; its left edge lines up with the search bar, and it is 42 tall, centred beside the 48 profile button.
   // 23 is about the largest size that stays clear of the centred emblem on a 360-wide phone
   brandBox: { alignItems: 'baseline', backgroundColor: LOGO_YELLOW, borderRadius: 9, flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 6 },
   brandText: { color: '#173B2B', fontSize: 23, fontWeight: '800', letterSpacing: 0.4, lineHeight: 30 },
+  brandTextNarrow: { fontSize: 18 },
   brandAccent: { color: '#1B7F3A', marginLeft: 1 },
   // First-order offer on Home: pale gold card with a dashed edge, the code in a dark pill
   offerStrip: { alignItems: 'center', backgroundColor: '#FFF8DC', borderColor: '#F2C94C', borderRadius: 14, borderStyle: 'dashed', borderWidth: 1.5, flexDirection: 'row', gap: 10, marginBottom: 16, marginTop: 4, paddingHorizontal: 12, paddingVertical: 10 },
@@ -2450,14 +2528,6 @@ const styles = StyleSheet.create({
   offerCode: { backgroundColor: '#173B2B', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
   offerCodeText: { color: '#FFC107', fontSize: 12, fontWeight: '700', letterSpacing: 0.6 },
   headerEmblemSlot: { alignItems: 'center', bottom: 0, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
-  // o ! o in a row, centred on each other
-  jagannathMark: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  // Black eyes and a red tilak, on the yellow header. Each "o": a plain thick ring
-  jagannathEye: { borderColor: '#000000', borderRadius: 8.5, borderWidth: 3.5, height: 17, width: 17 },
-  // The "!": a line with a dot under it, standing taller than the eyes
-  jagannathTilak: { alignItems: 'center', height: 26, justifyContent: 'space-between' },
-  jagannathTilakLine: { backgroundColor: '#D32F2F', borderRadius: 2.5, height: 18, width: 5 },
-  jagannathTilakDot: { backgroundColor: '#D32F2F', borderRadius: 2.5, height: 5, width: 5 },
   categoryHeading: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   greeting: { color: '#738078', fontSize: 13 },
   title: { color: '#173B2B', fontSize: 21, fontWeight: '700', lineHeight: 28 },

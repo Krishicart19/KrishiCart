@@ -1,0 +1,244 @@
+import { Category, Product } from '../types/catalog';
+
+// Works out what a spoken (or typed) sentence asks for, in English, and which products it means.
+// Everything happens on the device by matching words against the catalogue; no AI service is called.
+
+export type Wanted = {
+  // The customer's own words for the product, for "I could not find ..."
+  spoken: string;
+  quantity: number;
+  // Best matches; more than one when the words fit several products equally well
+  matches: Product[];
+};
+
+export type Command =
+  // An empty list means "it": the product on screen or just mentioned
+  | { type: 'buy' | 'add' | 'set' | 'show' | 'remove'; items: Wanted[] }
+  | { type: 'cart' | 'checkout' | 'orders' | 'home' | 'coupon' | 'help' | 'stop' | 'yes' | 'no' | 'unknown' };
+
+const MAX_QUANTITY = 1000;
+const MAX_MATCHES = 5;
+
+const VERBS: [Command['type'], string[]][] = [
+  ['stop', ['stop', 'cancel', 'close', 'exit', 'quit']],
+  ['remove', ['remove', 'delete']],
+  ['add', ['add', 'put']],
+  ['set', ['make', 'change', 'update']],
+  ['checkout', ['checkout', 'pay', 'payment', 'proceed']],
+  ['buy', ['buy', 'order', 'purchase', 'get', 'need', 'want', 'book', 'bring']],
+  ['yes', ['yes', 'ok', 'okay', 'confirm', 'sure']],
+  ['show', ['show', 'open', 'search', 'find', 'see', 'view']],
+];
+const PLACES: [Command['type'], string[]][] = [
+  ['coupon', ['coupon', 'welcome50', 'discount']],
+  ['orders', ['orders']],
+  ['cart', ['cart', 'basket']],
+  ['home', ['home']],
+  ['help', ['help']],
+  ['no', ['no', 'not', 'dont', 'nothing']],
+];
+const FILLERS = new Set(('a an the some of to in into on for from my me i we us you please can could would like will just now it this that these those them '
+  + 'hey hi hello system krishi krishicart product products item items with more also then want go do is are place apply use your '
+  + 'bag bags pack packs packet packets piece pieces pcs box boxes unit units set number quantity').split(' '));
+const JOINERS = new Set(['and', 'plus']);
+// A number in front of one of these is the product's size ("50 kg cement"), not how many to buy
+const MEASURES = new Set('kg kgs kilo kilos kilogram kilograms g gm gms gram grams l ltr litre litres liter liters ml mm cm inch inches ft feet foot m meter metre meters metres hp w watt watts volt volts percent rupees'.split(' '));
+
+const NUMBERS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12,
+  fifteen: 15, twenty: 20, twentyfive: 25, thirty: 30, forty: 40, fifty: 50, hundred: 100,
+};
+const ORDINALS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5,
+};
+
+// What speech recognition tends to write instead of shop words
+const MISHEARD: [RegExp, string][] = [
+  [/^(?:by|bye|bi|buying)\b/, 'buy'],
+  [/^bio[ -]?(?=\w)/, 'buy '],
+  [/\bcheck(?:ing)? out\b/g, 'checkout'],
+  [/\b(?:lead|l e d|l\.e\.d\.?)(?= (?:bulb|light|panel|lamp))/g, 'led'],
+  [/\bname cake\b/g, 'neem cake'],
+  [/\bultra[ -]?te\w*ment\b/g, 'ultratech cement'],
+  [/\bultra[ -]?(?:te\w*|tack|deck|take)\b/g, 'ultratech'],
+  [/\bc\.? ?p\.? ?v\.? ?c\b/g, 'cpvc'],
+  [/\ba\.? ?p\.? ?v\.? ?c\b/g, 'apvc'],
+  [/\bp\.? ?v\.? ?c\b/g, 'pvc'],
+  [/\bm\.? ?d\.? ?f\b/g, 'mdf'],
+  [/\bwater proof/g, 'waterproof'],
+];
+
+const isOneOf = (word: string, list: string[]) => list.includes(word);
+
+// Lower-case words without punctuation
+function wordsOf(text: string): string[] {
+  const corrected = MISHEARD.reduce((sentence, [heard, meant]) => sentence.replace(heard, meant), text.toLowerCase().trim());
+  return corrected
+    .replace(/['’]/g, '')
+    .replace(/(\d),(\d{3})/g, '$1$2')
+    // "25kg" into "25 kg"; "welcome50" stays whole
+    .replace(/(^|\s)(\d+(?:\.\d+)?)([a-z])/g, '$1$2 $3')
+    .split(/[^a-z0-9.]+/)
+    .map((word) => word.replace(/^\.+|\.+$/g, ''))
+    .filter(Boolean);
+}
+
+const numberIn = (word: string): number | null => (/^\d+$/.test(word) ? Number(word) : NUMBERS[word] ?? null);
+const singular = (word: string) => (word.length > 3 && /[^s]s$/.test(word) ? word.slice(0, -1) : word);
+
+// How many letters differ, giving up beyond `limit`; forgives small mishearings such as "ultratec"
+function differsBy(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+// 1 for the same word, less for a near match, 0 for a different one
+function likeness(spoken: string, known: string): number {
+  const a = singular(spoken);
+  const b = singular(known);
+  if (a === b) return 1;
+  if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return 0.95;
+  // The first letter has to agree, or "rocket" would find sockets
+  if (a[0] !== b[0]) return 0;
+  const limit = a.length >= 8 ? 2 : a.length >= 5 ? 1 : 0;
+  return limit > 0 && differsBy(a, b, limit) <= limit ? 0.75 : 0;
+}
+
+const best = (spoken: string, known: string[]) => known.reduce((top, word) => Math.max(top, likeness(spoken, word)), 0);
+
+type Scored = { product: Product; fit: number; score: number };
+
+// Every product with how well the words fit it, best first; 1 means each word was found. A word may also match the
+// product's category, which counts almost as much, so a general word such as "paint" or "fertilizer" finds everything of that kind
+function score(words: string[], products: Product[], categories: Category[]): Scored[] {
+  const categoryWords = new Map(categories.map((category) => [category.id, wordsOf(category.name)]));
+  return products.map((product) => {
+    const name = wordsOf(product.name);
+    const category = categoryWords.get(product.categoryId) ?? [];
+    const fit = words.reduce((sum, word) => sum + Math.max(best(word, name), best(word, category) * 0.97), 0) / words.length;
+    // The whole name was said
+    const complete = name.every((word) => best(word, words) > 0);
+    return { product, fit, score: fit + (complete ? 0.1 : 0) };
+  }).sort((a, b) => b.score - a.score);
+}
+
+export function findProducts(words: string[], products: Product[], categories: Category[]): Product[] {
+  if (words.length === 0) return [];
+  const scored = score(words, products, categories).filter((entry) => entry.score >= 0.55);
+  if (scored.length === 0) return [];
+  return scored.filter((entry) => entry.score > scored[0].score - 0.1).slice(0, MAX_MATCHES).map(({ product }) => product);
+}
+
+// "cement paint drip kit", said without "and" or numbers, into one group of words per product. Only splits when the words
+// don't fit one product together but every group clearly does. A lone word has to be what the product is ("cement"),
+// not just describe it ("white")
+function splitProducts(words: string[], products: Product[], categories: Category[]): string[][] {
+  if (words.length < 2 || words.length > 14 || products.length === 0) return [words];
+  if (score(words, products, categories)[0].fit >= 0.9) return [words];
+  const categoryWords = categories.flatMap((category) => wordsOf(category.name));
+  const kinds = [...products.map((product) => wordsOf(product.name).at(-1) ?? ''), ...categoryWords];
+  const fits = (group: string[]) => (group.length > 1 || best(group[0], kinds) >= 0.95) && score(group, products, categories)[0].fit >= 0.9;
+  // The fewest groups covering the words from each position on; null where there is no way
+  const ways: (string[][] | null)[] = Array(words.length + 1).fill(null);
+  ways[words.length] = [];
+  for (let start = words.length - 1; start >= 0; start--) {
+    for (let end = words.length; end > start; end--) {
+      const rest = ways[end];
+      const group = words.slice(start, end);
+      const known = ways[start];
+      if (rest && (!known || rest.length + 1 < known.length) && fits(group)) ways[start] = [group, ...rest];
+    }
+  }
+  return ways[0] ?? [words];
+}
+
+// "two cement and one drip kit" into one entry per product
+function readItems(words: string[], products: Product[], categories: Category[]): Wanted[] {
+  const items: { words: string[]; quantity: number | null }[] = [{ words: [], quantity: null }];
+  words.forEach((word, index) => {
+    const current = items[items.length - 1];
+    if (JOINERS.has(word)) {
+      items.push({ words: [], quantity: null });
+      return;
+    }
+    // "a pump and a basin", or "... kit a basin": "a" before a product is one of it
+    const number = word === 'a' || word === 'an' ? 1 : numberIn(word);
+    if (number !== null) {
+      if (MEASURES.has(words[index + 1])) return;
+      // "... cement two drip kit": a number after a product's name starts the next product, unless nothing follows it
+      const moreFollows = words.slice(index + 1).some((later) => !JOINERS.has(later) && !FILLERS.has(later) && numberIn(later) === null);
+      if (current.words.length > 0 && moreFollows) items.push({ words: [], quantity: number });
+      // "two dozen", "two hundred"
+      else current.quantity = current.quantity !== null && (word === 'dozen' || word === 'hundred') ? current.quantity * number : number;
+      return;
+    }
+    if (!FILLERS.has(word) && !MEASURES.has(word) && !/^[\d.]+$/.test(word)) current.words.push(word);
+  });
+  const toWanted = ({ words: said, quantity }: typeof items[number]): Wanted => ({
+    spoken: said.join(' '),
+    quantity: Math.min(MAX_QUANTITY, Math.max(1, quantity ?? 1)),
+    matches: findProducts(said, products, categories),
+  });
+  return items
+    .filter((item) => item.words.length > 0)
+    .flatMap((item) => splitProducts(item.words, products, categories).map((group, index) => ({ words: group, quantity: index === 0 ? item.quantity : null })))
+    .map(toWanted);
+}
+
+export function understand(text: string, products: Product[], categories: Category[]): Command {
+  let words = wordsOf(text);
+  // "buy to cement": speech recognition often hears "two" as "to"
+  words = words.map((word, index) => ((word === 'to' || word === 'too') && ['buy', 'order', 'add', 'get'].includes(words[index - 1]) && words.length > index + 1 ? 'two' : word));
+
+  const places = PLACES.filter(([, list]) => words.some((word) => isOneOf(word, list))).map(([type]) => type);
+  const known = [...VERBS, ...PLACES].flatMap(([, list]) => list);
+  const verb = VERBS.find(([, list]) => words.some((word) => isOneOf(word, list) && !(places.includes('orders') && isOneOf(word, PLACES[1][1]))))?.[0];
+
+  if (verb === 'stop') return { type: 'stop' };
+  if (places.includes('no')) return { type: 'no' };
+
+  const items = readItems(words.filter((word) => !isOneOf(word, known)), products, categories);
+  if (items.length > 0) {
+    if (verb === 'remove' || verb === 'add' || verb === 'set' || verb === 'show') return { type: verb, items };
+    // "buy cement" and "cement, proceed to pay" both go all the way; one product's name alone just shows it
+    if (verb === 'buy' || verb === 'checkout' || verb === 'yes') return { type: 'buy', items };
+    if (!items.some((item) => item.matches.length > 0)) return { type: 'unknown' };
+    // A shopping list without a verb ("two cement, one drip kit") fills the cart
+    return { type: !verb && (items.length > 1 || quantityIn(text) !== null) ? 'add' : 'show', items };
+  }
+
+  // "add it to the cart" is about the product; "show the cart" and "cart" are about the cart
+  if (verb === 'add' || verb === 'remove' || verb === 'set') return { type: verb, items: [] };
+  if (verb === 'checkout' || (verb === 'buy' && /\bplace\b/.test(words.join(' ')))) return { type: 'checkout' };
+  if (places.length > 0) return { type: places[0] } as Command;
+  if (verb === 'buy') return { type: 'buy', items: [] };
+  if (verb === 'yes') return { type: 'yes' };
+  return { type: 'unknown' };
+}
+
+// How many, when a sentence is about "it": "buy two", "add five of them". Null when no number was said
+export function quantityIn(text: string): number | null {
+  const words = wordsOf(text);
+  const index = words.findIndex((word, at) => numberIn(word) !== null && !MEASURES.has(words[at + 1]));
+  return index < 0 ? null : Math.min(MAX_QUANTITY, Math.max(1, numberIn(words[index])!));
+}
+
+// Which of the listed products an answer means: "the second one", "one and three", "both", or words from a name.
+// Empty when it can't be told
+export function choose(text: string, options: Product[], categories: Category[]): Product[] {
+  const words = wordsOf(text);
+  if (words.some((word) => word === 'both' || word === 'all')) return options;
+  const ordinals = words.map((word) => ORDINALS[word]).filter((position) => position !== undefined);
+  // "the second one" is about second, not one
+  const positions = ordinals.length > 0 ? ordinals : words.map((word) => (word === 'to' || word === 'too' ? 2 : numberIn(word))).filter((number) => number !== null);
+  if (positions.length > 0) return [...new Set(positions)].map((position) => options[position - 1]).filter(Boolean);
+  const said = words.filter((word) => !FILLERS.has(word) && !VERBS.some(([, list]) => isOneOf(word, list)));
+  const matches = findProducts(said, options, categories);
+  return matches.length === 1 ? matches : [];
+}

@@ -6,6 +6,7 @@ import authRoutes from './auth.routes';
 import adminRoutes from './admin.routes';
 import orderRoutes from './order.routes';
 import promotionRoutes from './promotion.routes';
+import voiceRoutes from './voice.routes';
 
 const router = Router();
 
@@ -15,6 +16,7 @@ router.use('/products', productRoutes);
 router.use('/cart', cartRoutes);
 router.use('/orders', orderRoutes);
 router.use('/promotions', promotionRoutes);
+router.use('/voice', voiceRoutes);
 router.use('/admin', adminRoutes);
 
 export default router;

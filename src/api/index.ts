@@ -243,6 +243,24 @@ export const api = {
     return result;
   },
 
+  // Voice shopping on phones without their own speech recognition. The server gets its speech model ready; if that fails,
+  // the first sentence simply takes longer
+  prepareVoice(): void {
+    fetch(`${API_BASE}/voice/prepare`, { method: 'POST' }).catch(() => {});
+  },
+
+  // One recorded sentence (16 kHz, one channel, 16-bit) into words; empty when none were heard
+  async transcribeVoice(sound: Uint8Array): Promise<string> {
+    const response = await fetch(`${API_BASE}/voice/transcribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: sound as unknown as BodyInit,
+    });
+    if (!response.ok) throw new Error('Failed to understand the recording');
+    const { text } = await response.json();
+    return text;
+  },
+
   // Orders
   async getUPIConfig(): Promise<{ upiId: string; businessName: string }> {
     const response = await fetch(`${API_BASE}/orders/upi-config`);

@@ -14,6 +14,7 @@
     "test": "node --no-experimental-strip-types --require ts-node/register --test --test-concurrency=1 test/*.test.ts"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
     "cors": "^2.8.5",

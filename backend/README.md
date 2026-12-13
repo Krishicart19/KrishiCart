@@ -115,3 +115,7 @@ src/
 | `npm run migration:run` | Run pending migrations |
 | `npm run migration:revert` | Revert last migration |
 | `npm run migration:show` | Show migration status |
+
+## Voice shopping
+
+Phones without their own speech recognition (such as in Expo Go) send each spoken sentence to `POST /api/voice/transcribe`. The server turns it into text itself with the Whisper model; recordings are not stored or sent anywhere else. The model (about 80 MB) is downloaded to `.cache/voice` on first use and takes roughly 600 MB of memory while in use. Set `VOICE_MODEL` in `.env` to use another one, e.g. `onnx-community/whisper-tiny.en` on a small server.

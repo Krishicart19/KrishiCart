@@ -4,3 +4,5 @@ dist/
 uploads/
 *.log
 !.env.example
+# Speech model, downloaded on first use
+.cache/
