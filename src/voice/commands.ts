@@ -12,7 +12,8 @@ export type Wanted = {
 };
 
 export type Command =
-  // An empty list means "it": the product on screen or just mentioned
+  // "buy" goes on to checkout afterwards, "add" waits for more products. An empty list means "it": the product on screen
+  // or just mentioned
   | { type: 'buy' | 'add' | 'set' | 'show' | 'remove'; items: Wanted[] }
   | { type: 'cart' | 'checkout' | 'orders' | 'home' | 'coupon' | 'help' | 'stop' | 'yes' | 'no' | 'unknown' };
 
@@ -24,11 +25,12 @@ const VERBS: [Command['type'], string[]][] = [
   ['remove', ['remove', 'delete']],
   ['add', ['add', 'put']],
   ['set', ['make', 'change', 'update']],
-  ['checkout', ['checkout', 'pay', 'payment', 'proceed']],
+  ['checkout', ['checkout', 'pay', 'payment', 'proceed', 'done', 'finish', 'finished', 'enough']],
   ['buy', ['buy', 'order', 'purchase', 'get', 'need', 'want', 'book', 'bring']],
   ['yes', ['yes', 'ok', 'okay', 'confirm', 'sure']],
   ['show', ['show', 'open', 'search', 'find', 'see', 'view']],
 ];
+const CHECKOUT_WORDS = VERBS.find(([type]) => type === 'checkout')![1];
 const PLACES: [Command['type'], string[]][] = [
   ['coupon', ['coupon', 'welcome50', 'discount']],
   ['orders', ['orders']],
@@ -57,6 +59,11 @@ const MISHEARD: [RegExp, string][] = [
   [/^(?:by|bye|bi|buying)\b/, 'buy'],
   [/^bio[ -]?(?=\w)/, 'buy '],
   [/\bcheck(?:ing)? out\b/g, 'checkout'],
+  // "no more cement" takes it out; "no more" alone is below
+  [/^no more (?:products?|items?|things?|thanks?|thank you|please)\b.*/, 'done'],
+  [/^no more (?=[a-z])/, 'remove '],
+  // Ways to say the list is complete
+  [/\b(?:no,? )?(?:that['’]?s|that is) (?:all|it|enough|everything)\b|\b(?:nothing|no) (?:else|more)\b|\bi(?: am|['’]?m) (?:done|finished)\b/g, 'done'],
   [/\b(?:lead|l e d|l\.e\.d\.?)(?= (?:bulb|light|panel|lamp))/g, 'led'],
   [/\bname cake\b/g, 'neem cake'],
   [/\bultra[ -]?te\w*ment\b/g, 'ultratech cement'],
@@ -206,8 +213,9 @@ export function understand(text: string, products: Product[], categories: Catego
   const items = readItems(words.filter((word) => !isOneOf(word, known)), products, categories);
   if (items.length > 0) {
     if (verb === 'remove' || verb === 'add' || verb === 'set' || verb === 'show') return { type: verb, items };
-    // "buy cement" and "cement, proceed to pay" both go all the way; one product's name alone just shows it
-    if (verb === 'buy' || verb === 'checkout' || verb === 'yes') return { type: 'buy', items };
+    // "cement, then checkout" goes all the way; "buy cement" adds it and leaves room for more. One product's name alone just shows it
+    if (words.some((word) => isOneOf(word, CHECKOUT_WORDS))) return { type: 'buy', items };
+    if (verb === 'buy' || verb === 'yes') return { type: 'add', items };
     if (!items.some((item) => item.matches.length > 0)) return { type: 'unknown' };
     // A shopping list without a verb ("two cement, one drip kit") fills the cart
     return { type: !verb && (items.length > 1 || quantityIn(text) !== null) ? 'add' : 'show', items };

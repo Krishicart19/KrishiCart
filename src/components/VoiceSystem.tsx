@@ -61,8 +61,8 @@ const countOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quan
 const totalOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * sellingPrice(item), 0);
 
 // The voice assistant: a see-through, glowing "System" window over the bottom of the app, like the ones in fantasy games.
-// The customer says everything they need in one go; it fills the cart, goes through checkout by itself, then stops at
-// the payment method. Choosing how to pay, placing the order and paying are always done by hand.
+// The customer names products, all at once or one after another, and it fills the cart. Once they say that is all, it goes
+// through checkout by itself and stops at the payment method. Choosing how to pay, placing the order and paying are always done by hand.
 // It works in English only, so it uses React Native's own Text, which the app's language setting doesn't translate.
 export function VoiceSystem(props: VoiceSystemProps) {
   const coupon = useCoupon();
@@ -82,13 +82,15 @@ export function VoiceSystem(props: VoiceSystemProps) {
   // Set while the conversation waits: hands it typed text, or wakes it when the symbol is tapped
   const answerRef = useRef<((text: string) => void) | null>(null);
   const wakeRef = useRef<(() => void) | null>(null);
+  // Tapped or typed while the System was still speaking; taken as the next answer
+  const queuedRef = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     let cancelSound: () => void = () => {};
     let voiceWorks = canListen();
     // What "yes", "buy it" or a bare number would refer to
-    let offer: 'product' | 'checkout' | null = null;
+    let offer: 'product' | 'more' | 'checkout' | null = null;
     let lastProduct: Product | null = null;
 
     const until = async <T,>(promise: Promise<T>): Promise<T> => {
@@ -117,6 +119,12 @@ export function VoiceSystem(props: VoiceSystemProps) {
     const hear = async (): Promise<string> => {
       let silences = 0;
       for (;;) {
+        if (queuedRef.current !== null) {
+          const text = queuedRef.current;
+          queuedRef.current = null;
+          setHeard(text);
+          return text;
+        }
         setHeard('');
         const typedText = new Promise<{ text: string }>((resolve) => { answerRef.current = (text) => resolve({ text }); });
         const woken = new Promise<'woken'>((resolve) => { wakeRef.current = () => resolve('woken'); });
@@ -254,7 +262,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'buy':
         case 'add': {
           // "Buy" or "order it" once the cart is filled means going on to checkout, not adding the product again
-          if (command.items.length === 0 && command.type === 'buy' && previousOffer === 'checkout' && quantity === null) return checkout();
+          if (command.items.length === 0 && command.type === 'buy' && (previousOffer === 'more' || previousOffer === 'checkout') && quantity === null) return checkout();
           const items = command.items.length > 0 ? command.items : it ? [{ spoken: it.name, quantity: quantity ?? 1, matches: [it] }] : [];
           if (items.length === 0) {
             await say(PHRASES.whichFirst);
@@ -262,9 +270,10 @@ export function VoiceSystem(props: VoiceSystemProps) {
           }
           if (!(await addAll(items))) return false;
           setStep(1);
-          offer = 'checkout';
-          if (command.type === 'add') {
+          // Stays for more products unless the customer said to check out in the same sentence
+          if (command.type === 'add' || command.items.length === 0) {
             await say(PHRASES.added(...cartSummary()));
+            offer = 'more';
             return false;
           }
           latest.current.actions.openCart();
@@ -274,7 +283,9 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'yes':
           if (previousOffer === 'checkout') return checkout();
           if (previousOffer === 'product') return carryOut('buy');
-          await say(PHRASES.again);
+          // "Anything else?" "Yes."
+          await say(previousOffer === 'more' ? PHRASES.nextProduct : PHRASES.again);
+          if (previousOffer === 'more') offer = 'more';
           return false;
         case 'show': {
           const product = command.items[0] ? (await pick(command.items[0]))[0] : it;
@@ -291,6 +302,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
           if (product) {
             actions.setQuantity(product, 0);
             await say(PHRASES.removed(product.name));
+            offer = previousOffer;
           }
           return false;
         }
@@ -308,7 +320,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
           }
           actions.setQuantity(product, wanted);
           await say(PHRASES.updated(product.name, wanted));
-          offer = 'checkout';
+          offer = previousOffer;
           return false;
         }
         case 'cart':
@@ -343,6 +355,8 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'stop':
           return end();
         case 'no':
+          // "Anything else?" "No."
+          if (previousOffer === 'more') return checkout();
           await say(PHRASES.whichFirst);
           return false;
         default:
@@ -375,11 +389,21 @@ export function VoiceSystem(props: VoiceSystemProps) {
     };
   }, [level]);
 
+  // Gives an answer by hand; while the System speaks, it is cut short and takes the answer next
+  const answer = (text: string) => {
+    if (answerRef.current) {
+      answerRef.current(text);
+      return;
+    }
+    queuedRef.current = text;
+    wakeRef.current?.();
+  };
+
   const submit = () => {
     const text = typed.trim();
-    if (!text || !answerRef.current) return;
+    if (!text) return;
     setTyped('');
-    answerRef.current(text);
+    answer(text);
   };
 
   if (props.hidden) return null;
@@ -415,7 +439,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         {options.length > 0 ? options.map((product, index) => (
           <Pressable
             key={product.id}
-            onPress={() => answerRef.current?.(String(index + 1))}
+            onPress={() => answer(String(index + 1))}
             accessibilityRole="button"
             style={({ pressed }) => [styles.option, pressed && { opacity: 0.6 }]}
           >
@@ -442,6 +466,12 @@ export function VoiceSystem(props: VoiceSystemProps) {
             <View style={styles.questTotal}>
               <Text style={styles.questTotalText}>{countOf(cart)} {countOf(cart) === 1 ? 'ITEM' : 'ITEMS'}</Text>
               <Text style={styles.questTotalText}>{rupees(totalOf(cart))}</Text>
+            </View>
+            <View style={styles.questFooter}>
+              <Text style={styles.questHint}>Name another product, or say “that’s all”</Text>
+              <Pressable onPress={() => answer('checkout')} accessibilityRole="button" style={({ pressed }) => [styles.checkout, pressed && { opacity: 0.6 }]}>
+                <Text style={styles.checkoutText}>CHECKOUT</Text>
+              </Pressable>
             </View>
           </View>
         )}
@@ -602,6 +632,10 @@ const styles = StyleSheet.create({
   questPrice: { minWidth: 62, textAlign: 'right' },
   questTotal: { borderColor: CYAN_SOFT, borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, paddingTop: 6 },
   questTotalText: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '800', letterSpacing: 0.5 },
+  questFooter: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 8 },
+  questHint: { color: '#B9D9EE', flex: 1, fontFamily: FONT_FAMILY, fontSize: 12, lineHeight: 16 },
+  checkout: { alignItems: 'center', backgroundColor: CYAN, height: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  checkoutText: { color: DEEP, fontFamily: FONT_FAMILY, fontSize: 13, fontWeight: '800', letterSpacing: 1 },
   typeRow: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 10 },
   input: { backgroundColor: 'rgba(64, 160, 255, 0.14)', borderColor: CYAN_SOFT, borderWidth: 1, color: ICE, flex: 1, fontFamily: FONT_FAMILY, fontSize: 15, height: 44, minWidth: 0, paddingHorizontal: 12 },
   send: { alignItems: 'center', backgroundColor: CYAN, height: 44, justifyContent: 'center', width: 44 },

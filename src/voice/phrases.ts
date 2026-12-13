@@ -11,10 +11,11 @@ export const PHRASES = {
   notFound: (spoken: string) => `${spoken} is not in the shop.`,
   which: (spoken: string) => `Which ${spoken}? Say a number.`,
   whichFirst: 'State the products you need.',
+  nextProduct: 'Tell me the next product.',
   howMany: 'How many?',
   showing: (name: string, price: string) => `${name}, ${price}. Say buy, or how many.`,
   accepted: (count: number, total: string) => `Quest accepted. ${items(count)}, ${total}.`,
-  added: (count: number, total: string) => `Added. ${items(count)}, ${total}. Next product, or checkout?`,
+  added: (count: number, total: string) => `Added. ${items(count)}, ${total}. Anything else?`,
   updated: (name: string, quantity: number) => `${name}, now ${quantity}.`,
   removed: (name: string) => `${name} removed.`,
   notInCart: (name: string) => `${name} is not in your cart.`,
@@ -27,7 +28,7 @@ export const PHRASES = {
   addressMissing: 'Your delivery address is incomplete. Please fill it in.',
   payment: (total: string) => `Quest complete. You pay ${total}. The payment is yours to make.`,
   opened: 'Opened. What next?',
-  help: 'Say many products at once, like two cement, one drip kit and five LED bulbs. Or say make cement five, remove cement, checkout, or stop.',
+  help: 'Say many products at once, like two cement, one drip kit and five LED bulbs. Add as many as you like, then say checkout. You can also say make cement five, remove cement, or stop.',
   bye: 'System closed.',
 };
 
