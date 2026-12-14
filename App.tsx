@@ -21,6 +21,7 @@ import { LanguageProvider, showMessage, translateNow } from './src/i18n/Language
 import { searchable } from './src/i18n/translate';
 import { ProductCard } from './src/components/ProductCard';
 import { sellingPrice } from './src/utils/pricing';
+import { PRODUCT_DULL, PRODUCT_MAIN } from './src/config/productText';
 import { isLowStock } from './src/utils/stock';
 import { HomeSkeleton, Skeleton } from './src/components/Skeleton';
 import { ReviewsSection } from './src/components/ReviewsSection';
@@ -2059,7 +2060,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
               <Text style={checkoutStyles.orderItemName}>{item.name}</Text>
-              <Text style={styles.mutedText}>{item.unit} × {item.quantity}</Text>
+              <Text style={[styles.mutedText, { color: PRODUCT_DULL }]}>{item.unit} × {item.quantity}</Text>
             </View>
             <Text style={checkoutStyles.orderItemPrice}>₹{sellingPrice(item) * item.quantity}</Text>
           </View>
@@ -2117,8 +2118,8 @@ const checkoutStyles = StyleSheet.create({
   addressText: { fontSize: 14, color: '#5F6F66', marginTop: 4 },
   orderItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 12, marginBottom: 8 },
   orderItemImage: { width: 48, height: 48, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E8EDF2', alignItems: 'center', justifyContent: 'center' },
-  orderItemName: { fontSize: 14, fontWeight: '600', color: '#173B2B' },
-  orderItemPrice: { fontSize: 15, fontWeight: '700', color: '#173B2B' },
+  orderItemName: { fontSize: 14, fontWeight: '700', color: PRODUCT_MAIN },
+  orderItemPrice: { fontSize: 15, fontWeight: '700', color: PRODUCT_MAIN },
   paymentMethodCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#2E7D32' },
   paymentMethodName: { fontSize: 15, fontWeight: '700', color: '#173B2B' },
   totalSection: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 16, marginBottom: 24 },
@@ -2545,7 +2546,7 @@ const styles = StyleSheet.create({
   categoryImage: { height: '100%', width: '100%' },
   categoryEmoji: { fontSize: 40 },
   categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
-  unit: { color: '#5F6F66', fontSize: 13, marginTop: 3 },
+  unit: { color: PRODUCT_DULL, fontSize: 13, marginTop: 3 },
   // A circle in the logo box's soft yellow, sitting a little higher than the logo
   profileButton: { alignItems: 'center', backgroundColor: LOGO_YELLOW, borderRadius: 16, height: 32, justifyContent: 'center', marginTop: -10, width: 32 },
   profileButtonPressed: { opacity: 0.5 },
@@ -2638,10 +2639,10 @@ const styles = StyleSheet.create({
   detailProductImage: { width: '80%', height: '80%' },
   noImageText: { fontSize: 16, color: '#999' },
   detailContent: { paddingHorizontal: 18, marginTop: 16 },
-  detailName: { color: '#173B2B', fontSize: 24, fontWeight: '700' },
+  detailName: { color: PRODUCT_MAIN, fontSize: 24, fontWeight: '700' },
   detailRating: { color: '#D9961A', fontSize: 14, fontWeight: '600', marginTop: 8 },
   detailLowStock: { color: '#C62828', fontSize: 13, fontWeight: '700', marginTop: 6 },
-  description: { color: '#5F6F66', fontSize: 15, lineHeight: 24, marginTop: 12 },
+  description: { color: PRODUCT_DULL, fontSize: 15, lineHeight: 24, marginTop: 12 },
   similarSection: { borderTopColor: '#EEF1F4', borderTopWidth: 1, marginTop: 20, paddingTop: 16 },
   // Chips under the Home search bar while it is focused and empty
   recentSearches: { marginTop: 10 },
@@ -2652,7 +2653,7 @@ const styles = StyleSheet.create({
   recentSearchChip: { alignItems: 'center', backgroundColor: '#F6F8FA', borderColor: '#E2E5EA', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 6 },
   recentSearchChipText: { color: '#173B2B', fontSize: 12 },
   detailFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 22 },
-  detailPrice: { color: '#173B2B', fontSize: 28, fontWeight: '700' },
+  detailPrice: { color: PRODUCT_MAIN, fontSize: 28, fontWeight: '700' },
   detailAddButton: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
   infoCardText: { color: '#33453E', fontSize: 14, lineHeight: 22 },
   // Raised bar with rounded top corners and a soft upward shadow
@@ -2667,17 +2668,17 @@ const styles = StyleSheet.create({
   loadingText: { color: '#173B2B', fontSize: 16, marginTop: 16 },
   errorEmoji: { fontSize: 48, marginBottom: 12 },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
-  originalPrice: { color: '#999', fontSize: 16, textDecorationLine: 'line-through' },
-  discountBadgeSmall: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 },
-  discountTextSmall: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
-  gstText: { color: '#5F6F66', fontSize: 12 },
+  originalPrice: { color: PRODUCT_DULL, fontSize: 16, textDecorationLine: 'line-through' },
+  discountBadgeSmall: { backgroundColor: '#F3F3F3', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 },
+  discountTextSmall: { color: PRODUCT_DULL, fontSize: 12, fontWeight: '700' },
+  gstText: { color: PRODUCT_DULL, fontSize: 12 },
   variantSection: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E8E8E8' },
-  variantSectionTitle: { color: '#173B2B', fontSize: 15, fontWeight: '700', marginBottom: 10 },
+  variantSectionTitle: { color: PRODUCT_MAIN, fontSize: 15, fontWeight: '700', marginBottom: 10 },
   variantOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   variantOption: { borderWidth: 1, borderColor: '#D0D0D0', borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#FFFFFF', minWidth: 50, alignItems: 'center' },
   variantOptionSelected: { borderColor: '#173B2B', borderWidth: 2, backgroundColor: '#F0F8F0' },
-  variantOptionText: { color: '#333', fontSize: 13, fontWeight: '600' },
-  variantOptionTextSelected: { color: '#173B2B', fontWeight: '400' },
+  variantOptionText: { color: PRODUCT_DULL, fontSize: 13, fontWeight: '600' },
+  variantOptionTextSelected: { color: PRODUCT_MAIN, fontWeight: '700' },
   // Top bar of the product and category pages; its shadow falls on the content, which slides underneath it
   pageTopBar: { alignItems: 'center', backgroundColor: '#FFFFFF', boxShadow: '0px 3px 12px rgba(23, 59, 43, 0.16)', elevation: 6, flexDirection: 'row', paddingHorizontal: SCREEN_GUTTER, paddingVertical: 10, zIndex: 1 },
   // Category pages pad the whole page, so the bar cancels that to reach both edges. 60 tall at least, like the product page's
@@ -2689,11 +2690,11 @@ const styles = StyleSheet.create({
   detailFooterFixed: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E8E8E8', boxShadow: '0px -4px 12px rgba(23, 59, 43, 0.08)', elevation: 8, paddingHorizontal: 16, paddingVertical: 12, paddingBottom: 20 },
   footerLeft: { flex: 1 },
   footerPriceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footerPrice: { color: '#173B2B', fontSize: 20, fontWeight: '700' },
-  footerOriginalPrice: { color: '#999', fontSize: 14, textDecorationLine: 'line-through' },
-  footerDiscountBadge: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  footerDiscountText: { color: '#2E7D32', fontSize: 12, fontWeight: '700' },
-  selectedSummary: { color: '#555', fontSize: 12, marginBottom: 4 },
+  footerPrice: { color: PRODUCT_MAIN, fontSize: 20, fontWeight: '700' },
+  footerOriginalPrice: { color: PRODUCT_DULL, fontSize: 14, textDecorationLine: 'line-through' },
+  footerDiscountBadge: { backgroundColor: '#F3F3F3', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
+  footerDiscountText: { color: PRODUCT_DULL, fontSize: 12, fontWeight: '700' },
+  selectedSummary: { color: PRODUCT_DULL, fontSize: 12, marginBottom: 4 },
   // Fixed width so the stepper has room to stretch beside the price
   detailAddControl: { width: 190 },
 });

@@ -8,6 +8,7 @@ import { AddToCartControl } from './AddToCartControl';
 import { sellingPrice } from '../utils/pricing';
 import { isLowStock } from '../utils/stock';
 import { useFlyToCart } from '../context/FlyToCartContext';
+import { PRODUCT_DULL, PRODUCT_MAIN } from '../config/productText';
 
 type ProductCardProps = {
   product: Product;
@@ -150,18 +151,18 @@ const styles = StyleSheet.create({
   discountCloth: { height: '100%', left: 0, position: 'absolute', top: 0, width: '100%' },
   discountText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', lineHeight: 15 },
   discountOffText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.5, lineHeight: 12 },
-  name: { color: '#173B2B', fontSize: 13, fontWeight: '600', height: 34, lineHeight: 17 },
-  unit: { color: '#5F6F66', fontSize: 12, lineHeight: 16, marginTop: 1 },
+  name: { color: PRODUCT_MAIN, fontSize: 13, fontWeight: '700', height: 34, lineHeight: 17 },
+  unit: { color: PRODUCT_DULL, fontSize: 12, lineHeight: 16, marginTop: 1 },
   ratingRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
   lowStock: { color: '#C62828', fontSize: 12, fontWeight: '700' },
-  reviewCount: { color: '#738078' },
+  reviewCount: { color: PRODUCT_DULL },
   rating: { color: '#A86500', fontSize: 12, fontWeight: '400' },
   priceRow: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 3 },
   // Cards beside each other stretch to one height; this keeps their buttons level when one has an extra line
   footer: { marginTop: 'auto', paddingTop: 6 },
-  price: { color: '#173B2B', fontSize: 15, fontWeight: '700' },
-  originalPrice: { color: '#7A847F', fontSize: 12, textDecorationLine: 'line-through' },
-  savings: { color: '#1B7F3A', fontSize: 12, fontWeight: '700' },
+  price: { color: PRODUCT_MAIN, fontSize: 15, fontWeight: '700' },
+  originalPrice: { color: PRODUCT_DULL, fontSize: 12, textDecorationLine: 'line-through' },
+  savings: { color: PRODUCT_DULL, fontSize: 12, fontWeight: '600' },
   // Compact variant: sized to match the 4-per-row category tiles
   compactCard: { borderRadius: 14, margin: 3, marginBottom: 6, padding: 3, width: '23%' },
   compactDiscountBadge: { height: 33, left: 2, paddingBottom: 7, width: 30 },

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { FONT_FAMILY, Text } from '../components/Typography';
+import { PRODUCT_DULL } from '../config/productText';
 import { AddToCartControl } from '../components/AddToCartControl';
 import { sellingPrice } from '../utils/pricing';
 import { CartItem } from '../types/catalog';
@@ -406,13 +407,13 @@ const styles = StyleSheet.create({
   discountText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.3 },
   itemInfo: { flex: 1, justifyContent: 'space-between' },
   itemTopRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
-  itemName: { color: DARK_GREEN, flex: 1, fontSize: 15, fontWeight: '600', lineHeight: 20 },
+  itemName: { color: DARK_GREEN, flex: 1, fontSize: 15, fontWeight: '700', lineHeight: 20 },
   removeButton: { alignItems: 'center', backgroundColor: '#FDECEA', borderRadius: 14, height: 28, justifyContent: 'center', width: 28 },
-  itemUnit: { color: MUTED, fontSize: 12, marginTop: 2 },
+  itemUnit: { color: PRODUCT_DULL, fontSize: 12, marginTop: 2 },
   itemBottomRow: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   priceRow: { alignItems: 'baseline', flexDirection: 'row', gap: 6 },
   itemPrice: { color: DARK_GREEN, fontSize: 17, fontWeight: '700' },
-  itemMrp: { color: '#9AA5A0', fontSize: 12, textDecorationLine: 'line-through' },
+  itemMrp: { color: PRODUCT_DULL, fontSize: 12, textDecorationLine: 'line-through' },
   lineTotal: { color: MUTED, fontSize: 12, marginTop: 2 },
 
   billCard: { backgroundColor: '#FFFFFF', borderRadius: 18, boxShadow: '0px 4px 14px rgba(23, 59, 43, 0.08)', elevation: 3, marginTop: 4, padding: 16 },
