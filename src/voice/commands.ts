@@ -36,7 +36,7 @@ const CHECKOUT_WORDS = VERBS.find(([type]) => type === 'checkout')![1];
 const PLACES: [Command['type'], string[]][] = [
   ['coupon', ['coupon', 'welcome50', 'discount']],
   ['orders', ['orders']],
-  ['cart', ['cart', 'basket']],
+  ['cart', ['cart', 'basket', 'total', 'bill']],
   ['home', ['home']],
   ['help', ['help']],
   ['no', ['no', 'not', 'dont', 'nothing']],
@@ -45,6 +45,7 @@ const PLACES: [Command['type'], string[]][] = [
 ];
 const FILLERS = new Set(('a an the some of to in into on for from my me i we us you please can could would like will just now it this that these those them '
   + 'hey hi hello system assistant krishi krishicart product products item items with more also then want go do is are place apply use your page screen take '
+  + 'give send am thank thanks lets let what whats which there any have has got how know tell about only kindly today tomorrow sir madam brother '
   + 'bag bags pack packs packet packets piece pieces pcs box boxes unit units set number quantity').split(' '));
 const JOINERS = new Set(['and', 'plus']);
 // A number in front of one of these is the product's size ("50 kg cement"), not how many to buy
@@ -52,8 +53,11 @@ const MEASURES = new Set('kg kgs kilo kilos kilogram kilograms g gm gms gram gra
 
 const NUMBERS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12,
-  fifteen: 15, twenty: 20, twentyfive: 25, thirty: 30, forty: 40, fifty: 50, hundred: 100,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  hundred: 100, thousand: 1000, couple: 2,
 };
+const MULTIPLIERS = new Set(['dozen', 'hundred', 'thousand']);
 const ORDINALS: Record<string, number> = {
   first: 1, second: 2, third: 3, fourth: 4, fifth: 5,
 };
@@ -70,31 +74,94 @@ const MISHEARD: [RegExp, string][] = [
   [/^no more (?=[a-z])/, 'remove '],
   // Ways to say the list is complete
   [/\b(?:no,? )?(?:that['’]?s|that is) (?:all|it|enough|everything)\b|\b(?:nothing|no) (?:else|more)\b|\bi(?: am|['’]?m) (?:done|finished)\b/g, 'done'],
-  [/\b(?:lead|l e d|l\.e\.d\.?)(?= (?:bulb|light|panel|lamp))/g, 'led'],
-  [/\bsome (?:end|meant)\b/g, 'cement'],
-  [/\bname cake\b/g, 'neem cake'],
-  [/\bultra[ -]?te\w*ment\b/g, 'ultratech cement'],
-  [/\bultra[ -]?(?:te\w*|tack|deck|take)\b/g, 'ultratech'],
+  // Questions about a product show it with its price
+  [/\b(?:do|did) you (?:have|sell|keep|stock)\b|\bhave you got\b|\b(?:is|are) there\b|\b(?:looking|searching) for\b|\bhow much\b|\b(?:price|cost|rate)s?\b/g, 'show'],
+  [/\bwhere(?: is|['’]?s| are) my orders?\b|\btrack(?: my| the)? orders?\b|\border status\b/g, 'orders'],
+  [/\b(?:take|leave) (?:out|off)\b|\bremoval\b/g, 'remove'],
+  // "Paint for my house" is about the paint
+  [/(\w) for (?:the |my |our )?(?:walls?|house|home|roof|floor|farm|field|garden|kitchen|bathroom)\b/g, '$1'],
+  [/\b(show|see|view|open|sure) (my|the) (?:god|card|cut|kart)\b/g, 'show $2 cart'],
+  [/\b(?:lead|let['’]?s|let|lit|l e d|l\.e\.d\.?)(?= (?:bulb|light|panel|lamp))/g, 'led'],
+  [/\bsome (?:end|meant)\b|\b(?:simmons?|siemens?|seamen|seaman|semen|cemen)\b/g, 'cement'],
+  [/\b(?:name|mean) (?:cake|gate)\b/g, 'neem cake'],
+  [/\bwhat a tank/g, 'water tank'],
+  [/\b[au]ltra[ -]?te\w*ment\b/g, 'ultratech cement'],
+  [/\b[au]ltra[ -]?(?:te\w*|tack|deck|take)\b/g, 'ultratech'],
   [/\bc\.? ?p\.? ?v\.? ?c\b/g, 'cpvc'],
   [/\ba\.? ?p\.? ?v\.? ?c\b/g, 'apvc'],
   [/\bp\.? ?v\.? ?c\b/g, 'pvc'],
+  [/\b[bp][bv]c\b/g, 'pvc'],
+  [/\bpvc (?:vibe|bipe|bite)\b/g, 'pvc pipe'],
   [/\bm\.? ?d\.? ?f\b/g, 'mdf'],
   [/\bwater proof/g, 'waterproof'],
+  // What customers call things, in the words of the catalogue
+  [/\b(?:electric|electrical|house) (?:wires?|cables?)\b|\bcables?\b/g, 'wire'],
+  [/\bwater motors?\b/g, 'motor'],
+  [/\b(?:bore ?well|bore) (?:pump|motor)s?\b|\bbore ?well\b/g, 'submersible pump'],
+  [/\bspray(?:ing)? (?:machine|pump)s?\b/g, 'sprayer'],
+  [/\btube ?lights?\b/g, 'led light'],
+  [/\b(?:bath(?:room)? |water )?taps?\b/g, 'faucet'],
+  [/\bsinks?\b/g, 'wash basin'],
+  [/\b(?:glue|gum|fevicol)\b/g, 'adhesive'],
+  [/\bmanure\b/g, 'compost'],
+  [/\bmirchi\b/g, 'chilli'],
+  [/\b(?:leakage|leaking|leak)s?\b/g, 'waterproofing'],
 ];
+// Say nothing about what a product is, so "sewing kit" doesn't find every kit in the shop
+const VAGUE = new Set(['kit', 'set', 'pack', 'system', 'bundle', 'fittings']);
 
 const isOneOf = (word: string, list: string[]) => list.includes(word);
 
 // Lower-case words without punctuation
 function wordsOf(text: string): string[] {
   const corrected = MISHEARD.reduce((sentence, [heard, meant]) => sentence.replace(heard, meant), text.toLowerCase().trim());
-  return corrected
+  return joinNumbers(corrected
     .replace(/['’]/g, '')
     .replace(/(\d),(\d{3})/g, '$1$2')
     // "25kg" into "25 kg"; "welcome50" stays whole
     .replace(/(^|\s)(\d+(?:\.\d+)?)([a-z])/g, '$1$2 $3')
     .split(/[^a-z0-9.]+/)
     .map((word) => word.replace(/^\.+|\.+$/g, ''))
-    .filter(Boolean);
+    .filter(Boolean));
+}
+
+// Numbers of several words into one: "twenty five" into 25, "one hundred and twenty" into 120, "half a dozen" into 6
+function joinNumbers(words: string[]): string[] {
+  const joined: string[] = [];
+  for (let at = 0; at < words.length; at++) {
+    if (words[at] === 'half' && (words[at + 1] === 'dozen' || (words[at + 1] === 'a' && words[at + 2] === 'dozen'))) {
+      joined.push('6');
+      at += words[at + 1] === 'a' ? 2 : 1;
+      continue;
+    }
+    let number = numberIn(words[at]);
+    if (number === null) {
+      joined.push(words[at]);
+      continue;
+    }
+    // A number below a hundred from `from` on, and the position of its last word
+    const small = (from: number): [number, number] | null => {
+      const tens = numberIn(words[from] ?? '');
+      if (tens === null || tens >= 100 || MULTIPLIERS.has(words[from])) return null;
+      const ones = NUMBERS[words[from + 1]];
+      return words[from] in NUMBERS && tens >= 20 && tens % 10 === 0 && ones < 10 ? [tens + ones, from + 1] : [tens, from];
+    };
+    const start = small(at);
+    if (start) [number, at] = start;
+    let large = words[at] === 'hundred' || words[at] === 'thousand';
+    while (MULTIPLIERS.has(words[at + 1])) {
+      at += 1;
+      number *= NUMBERS[words[at]];
+      large = words[at] !== 'dozen';
+    }
+    const rest = large ? small(words[at + 1] === 'and' ? at + 2 : at + 1) : null;
+    if (rest) {
+      number += rest[0];
+      at = rest[1];
+    }
+    joined.push(String(number));
+  }
+  return joined;
 }
 
 const numberIn = (word: string): number | null => (/^\d+$/.test(word) ? Number(word) : NUMBERS[word] ?? null);
@@ -112,12 +179,23 @@ function differsBy(a: string, b: string, limit: number): number {
   return row[b.length];
 }
 
+// How a word sounds: its consonants, with those that are easily confused (p and b, t and d, k and g) taken as one.
+// "Blywood" and "plywood" sound the same, as do "bent" and "paint"
+function soundOf(word: string): string {
+  return singular(word)
+    .replace(/[cs]h|j/g, 'J').replace(/c(?=[eiy])/g, 's').replace(/ck|[cgq]/g, 'k').replace(/x/g, 'ks')
+    .replace(/ph|[bfv]/g, 'p').replace(/d/g, 't').replace(/z/g, 's')
+    .replace(/[aeiouyh]/g, '')
+    .replace(/(.)\1+/g, '$1');
+}
+
 // 1 for the same word, less for a near match, 0 for a different one
 function likeness(spoken: string, known: string): number {
   const a = singular(spoken);
   const b = singular(known);
   if (a === b) return 1;
-  if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return 0.95;
+  // "Paint" and "painting", but not "water" and "waterproofing"
+  if (a.length >= 4 && b.length >= 4 && Math.abs(a.length - b.length) <= 4 && (a.startsWith(b) || b.startsWith(a))) return 0.95;
   // The first letter has to agree, or "rocket" would find sockets
   if (a[0] !== b[0]) return 0;
   const limit = a.length >= 8 ? 2 : a.length >= 5 ? 1 : 0;
@@ -125,6 +203,16 @@ function likeness(spoken: string, known: string): number {
 }
 
 const best = (spoken: string, known: string[]) => known.reduce((top, word) => Math.max(top, likeness(spoken, word)), 0);
+
+// Replaces words the shop doesn't know with ones of its own that sound the same
+function bySound(words: string[], products: Product[], categories: Category[]): string[] {
+  const known = [...new Set([...products, ...categories].flatMap(({ name }) => wordsOf(name)))];
+  return words.map((word) => {
+    const sound = soundOf(word);
+    if (word.length < 3 || sound.length < 3 || best(word, known) > 0) return word;
+    return known.find((other) => soundOf(other) === sound) ?? word;
+  });
+}
 
 type Scored = { product: Product; fit: number; score: number };
 
@@ -188,22 +276,39 @@ function readItems(words: string[], products: Product[], categories: Category[])
       // "... cement two drip kit": a number after a product's name starts the next product, unless nothing follows it
       const moreFollows = words.slice(index + 1).some((later) => !JOINERS.has(later) && !FILLERS.has(later) && numberIn(later) === null);
       if (current.words.length > 0 && moreFollows) items.push({ words: [], quantity: number });
-      // "two dozen", "two hundred"
-      else current.quantity = current.quantity !== null && (word === 'dozen' || word === 'hundred') ? current.quantity * number : number;
+      else current.quantity = number;
       return;
     }
     if (!FILLERS.has(word) && !MEASURES.has(word) && !/^[\d.]+$/.test(word)) current.words.push(word);
   });
-  const toWanted = ({ words: said, quantity }: typeof items[number]): Wanted => ({
-    spoken: said.join(' '),
-    quantity: Math.min(MAX_QUANTITY, Math.max(1, quantity ?? 1)),
-    counted: quantity !== null,
-    matches: findProducts(said, products, categories),
-  });
+  const toWanted = ({ words: said, quantity }: typeof items[number]): Wanted => {
+    const { matches, guessed } = matchesFor(said, products, categories);
+    return {
+      spoken: said.join(' '),
+      quantity: Math.min(MAX_QUANTITY, Math.max(1, quantity ?? 1)),
+      // A single guessed product doesn't go straight into the cart: being asked how many tells the customer what it is
+      counted: quantity !== null && !(guessed && matches.length === 1),
+      matches,
+    };
+  };
   return items
     .filter((item) => item.words.length > 0)
     .flatMap((item) => splitProducts(item.words, products, categories).map((group, index) => ({ words: group, quantity: index === 0 ? item.quantity : null })))
     .map(toWanted);
+}
+
+// The products some words mean. When nothing fits them as they are, tries words that sound the same, and then only the last
+// word, which says what the thing is: "birla cement" is a cement, but a "cement mixer" is not. `guessed` tells of such a match
+function matchesFor(said: string[], products: Product[], categories: Category[]): { matches: Product[]; guessed: boolean } {
+  const matches = findProducts(said, products, categories);
+  if (matches.length > 0) return { matches, guessed: false };
+  const sounding = bySound(said, products, categories);
+  const alike = findProducts(sounding, products, categories);
+  if (alike.length > 0) return { matches: alike, guessed: true };
+  const last = said[said.length - 1];
+  const kinds = [...products, ...categories].map(({ name }) => wordsOf(name).at(-1) ?? '').filter((word) => !VAGUE.has(word));
+  if (said.length > 3 || said.length < 2 || best(last, kinds) < 0.95) return { matches: [], guessed: false };
+  return { matches: findProducts([last], products, categories), guessed: true };
 }
 
 export function understand(text: string, products: Product[], categories: Category[]): Command {
@@ -216,13 +321,20 @@ export function understand(text: string, products: Product[], categories: Catego
   const verb = VERBS.find(([, list]) => words.some((word) => isOneOf(word, list) && !(places.includes('orders') && isOneOf(word, PLACES[1][1]))))?.[0];
 
   if (verb === 'stop') return { type: 'stop' };
-  if (places.includes('no')) {
+  const items = readItems(words.filter((word) => !isOneOf(word, known)), products, categories);
+  const named = items.filter((item) => item.matches.length > 0);
+  if (places.includes('no') && named.length > 0) {
+    const refuses = words.includes('dont') || words.includes('not');
+    // "I don't want cement" takes it out
+    if (refuses && (words.includes('want') || words.includes('need'))) return { type: 'remove', items: named };
+    // "No, I want paint" is about the paint. "No cement" could mean either, so the customer is asked again
+    if (refuses || words[0] !== 'no' || !verb) return { type: 'unknown' };
+  } else if (places.includes('no')) {
     if (!words.some((word) => isOneOf(word, CHECKOUT_WORDS))) return { type: 'no' };
     // "No, check out" goes to checkout; "don't check out" must not
     return { type: words.includes('dont') || words.includes('not') ? 'unknown' : 'checkout' };
   }
 
-  const items = readItems(words.filter((word) => !isOneOf(word, known)), products, categories);
   if (items.length > 0) {
     if (verb === 'remove' || verb === 'add' || verb === 'set' || verb === 'show') return { type: verb, items };
     // "cement, then checkout" goes all the way; "buy cement" adds it and leaves room for more
