@@ -219,11 +219,14 @@ export const api = {
     return result.message;
   },
 
-  async getProfile(token: string): Promise<User> {
+  // Null when the server says this sign-in is no longer valid. No connection or a server problem throws instead, since
+  // that says nothing about the sign-in
+  async getProfile(token: string): Promise<User | null> {
     const response = await fetch(`${API_BASE}/auth/profile`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const result = await response.json();
+    if (response.status === 401 || response.status === 404) return null;
     if (!response.ok) throw new Error(result.error || 'Failed to fetch profile');
     return result;
   },

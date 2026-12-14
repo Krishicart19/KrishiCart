@@ -28,26 +28,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadStoredAuth = async () => {
+    let storedToken: string | null = null;
     try {
-      const storedToken = await AsyncStorage.getItem(TOKEN_KEY);
+      storedToken = await AsyncStorage.getItem(TOKEN_KEY);
       const storedUser = await AsyncStorage.getItem(USER_KEY);
-
-      if (storedToken && storedUser) {
-        // Verify the token is still valid by checking with the backend
-        try {
-          const verifiedUser = await api.getProfile(storedToken);
-          setToken(storedToken);
-          setUser(verifiedUser);
-        } catch {
-          // Token is invalid or user doesn't exist - clear stored auth
-          await AsyncStorage.removeItem(TOKEN_KEY);
-          await AsyncStorage.removeItem(USER_KEY);
-        }
-      }
+      if (!storedToken || !storedUser) return;
+      // Signed in right away with what is on the phone, so a slow or missing connection doesn't hold it up
+      setUser(JSON.parse(storedUser));
+      setToken(storedToken);
     } catch (error) {
       console.error('Failed to load auth state:', error);
+      return;
     } finally {
       setIsLoading(false);
+    }
+
+    try {
+      const verifiedUser = await api.getProfile(storedToken);
+      // Signed out or in again while the server was answering: the answer is about the old sign-in
+      if (await AsyncStorage.getItem(TOKEN_KEY) !== storedToken) return;
+      if (verifiedUser) {
+        setUser(verifiedUser);
+        await AsyncStorage.setItem(USER_KEY, JSON.stringify(verifiedUser));
+      } else {
+        await signOut();
+      }
+    } catch {
+      // The server couldn't be reached, so the customer stays signed in; it is checked again the next time the app opens
     }
   };
 
