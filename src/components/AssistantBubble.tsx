@@ -4,7 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AssistantSymbol } from './AssistantSymbol';
 
-const SIZE = 48;
+const SIZE = 38;
+// The round symbol inside its square tile
+const BALL = 28;
 // Kept between the symbol and the edges of the screen
 const EDGE = 6;
 // A finger never holds quite still, so a shorter move than this is a tap
@@ -47,7 +49,7 @@ export function AssistantBubble({ onPress }: { onPress: () => void }) {
     positionRead.then(() => {
       if (stale) return;
       // At first in the top corner, just left of where pages have their own button
-      current.current = latest.current(lastPosition ?? { x: area.width - SIZE - 62, y: insets.top + 16 });
+      current.current = latest.current(lastPosition ?? { x: area.width - SIZE - 52, y: insets.top + 21 });
       place.setValue(current.current);
       setPlaced(true);
     });
@@ -56,7 +58,7 @@ export function AssistantBubble({ onPress }: { onPress: () => void }) {
 
   useEffect(() => {
     const fade = (toValue: number) => Animated.timing(light, { toValue, duration: 500, easing: Easing.inOut(Easing.quad), useNativeDriver: Platform.OS !== 'web' });
-    const loop = Animated.loop(Animated.sequence([fade(0.25), fade(1)]));
+    const loop = Animated.loop(Animated.sequence([fade(0), fade(1)]));
     loop.start();
     return () => loop.stop();
   }, [light]);
@@ -96,9 +98,13 @@ export function AssistantBubble({ onPress }: { onPress: () => void }) {
             accessibilityLabel="Open Assistant"
             accessibilityHint="Drag to move it"
           >
-            <Animated.View style={[styles.bubble, { opacity: light }]}>
-              <AssistantSymbol size={26} color="#EAF7FF" sparkle="#FFD60A" />
-            </Animated.View>
+            {/* Blinks by lighting up and swelling; fading it would let the yellow header muddy its colours */}
+            <View style={styles.tile}>
+              <Animated.View style={[styles.ball, { transform: [{ scale: light.interpolate({ inputRange: [0, 1], outputRange: [0.84, 1] }) }] }]}>
+                <AssistantSymbol size={BALL} />
+                <Animated.View style={[StyleSheet.absoluteFill, styles.flash, { opacity: light }]} />
+              </Animated.View>
+            </View>
           </Pressable>
         </Animated.View>
       )}
@@ -112,5 +118,8 @@ const NO_SCROLL = Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'n
 const styles = StyleSheet.create({
   layer: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, zIndex: 50 },
   place: { ...NO_SCROLL, height: SIZE, left: 0, position: 'absolute', top: 0, width: SIZE },
-  bubble: { alignItems: 'center', backgroundColor: '#0B3A78', borderColor: '#5FD0FF', borderRadius: SIZE / 2, borderWidth: 1.5, boxShadow: '0px 0px 16px rgba(95, 208, 255, 0.6)', height: SIZE, justifyContent: 'center', width: SIZE },
+  // Rounded like an app's icon
+  tile: { alignItems: 'center', backgroundColor: '#140C33', borderRadius: 11, boxShadow: '0px 3px 10px rgba(20, 12, 51, 0.35)', height: SIZE, justifyContent: 'center', width: SIZE },
+  ball: { borderRadius: BALL / 2, boxShadow: '0px 0px 10px rgba(150, 100, 255, 0.8)', height: BALL, width: BALL },
+  flash: { backgroundImage: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.35) 45%, rgba(255, 255, 255, 0) 72%)', borderRadius: BALL / 2 },
 });

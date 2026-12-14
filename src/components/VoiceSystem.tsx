@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, RefObject } from 'react';
 import { Animated, AppState, Easing, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AssistantSymbol } from './AssistantSymbol';
+import { PageBlur } from './PageBlur';
 import { FONT_FAMILY } from './Typography';
 import { FIRST_ORDER_COUPON } from '../config/coupons';
 import { useCoupon } from '../context/CouponContext';
@@ -45,6 +46,11 @@ type VoiceSystemProps = {
   productOnScreen: Product | null;
   // Shrunk: only the app's blinking symbol is shown, and the microphone is off until that is tapped
   small: boolean;
+  // The page behind the window, and whether to blur it
+  page: RefObject<ComponentRef<typeof View> | null>;
+  blurPage: boolean;
+  // The window opens below the page's top bar
+  topBarHeight: number;
   onSmallChange: (small: boolean) => void;
   // The window's back button
   onBack: () => void;
@@ -66,6 +72,9 @@ const countOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quan
 const totalOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * sellingPrice(item), 0);
 const savedOn = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * (item.price - sellingPrice(item)), 0);
 
+// A longer sentence that names no product isn't a command
+const MAX_COMMAND_WORDS = 8;
+
 // Products whose name or category contains what is typed in the command field
 const MAX_FOUND = 40;
 function searchProducts(typed: string, products: Product[], categories: Category[]): Product[] {
@@ -76,7 +85,7 @@ function searchProducts(typed: string, products: Product[], categories: Category
   return [...byName, ...byKind].slice(0, MAX_FOUND);
 }
 
-// The voice assistant: a see-through, glowing "System" window over the top of the app, like the ones in fantasy games.
+// The voice assistant: a see-through, glowing "System" window below the top bar of the app, like the ones in fantasy games.
 // The customer names products, all at once or one after another, and it fills the cart. Once they say that is all, it goes
 // through checkout by itself and stops at the payment method. Choosing how to pay, placing the order and paying are always done by hand.
 // It works in English only, so it uses React Native's own Text, which the app's language setting doesn't translate.
@@ -91,6 +100,12 @@ export function VoiceSystem(props: VoiceSystemProps) {
   const [typed, setTyped] = useState('');
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
+  // Slides the window along when a page with another top bar opens
+  const top = useRef(new Animated.Value(props.topBarHeight)).current;
+  useEffect(() => {
+    // Moves the layout itself, which the native driver can't do
+    Animated.timing(top, { toValue: props.topBarHeight, duration: 250, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
+  }, [top, props.topBarHeight]);
   // How loud the customer is right now, 0 to 1
   const level = useRef(new Animated.Value(0)).current;
 
@@ -131,6 +146,8 @@ export function VoiceSystem(props: VoiceSystemProps) {
 
     // The last thing said, repeated after a wait so the customer knows where they were
     let lastSaid = '';
+    // Only shown. For sounds that may not have been meant for the Assistant, so it doesn't talk to a television or a busy shop
+    const show = (text: string) => setReply(lastSaid = text);
     const say = async (text: string) => {
       lastSaid = text;
       setReply(text);
@@ -184,10 +201,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
           onPartial: (text) => { if (alive) setHeard(text); },
           onLevel: (loudness) => Animated.timing(level, { toValue: loudness, duration: 90, useNativeDriver }).start(),
           onFinished: () => {
-            // Talk with someone else during a wait isn't answered with a sound
-            if (!alive || waiting) return;
-            chime('heard');
-            setStatus('working');
+            if (alive && !waiting) setStatus('working');
           },
         });
         if (listening) cancelSound = listening.cancel;
@@ -262,8 +276,9 @@ export function VoiceSystem(props: VoiceSystemProps) {
       if (matches.length === 1) return matches;
       setOptions(matches);
       try {
+        await say(PHRASES.which(spoken));
         for (;;) {
-          await say(PHRASES.which(spoken));
+          show(PHRASES.which(spoken));
           const answer = await hear();
           const chosen = choose(answer, matches, latest.current.categories);
           if (chosen.length > 0) return chosen;
@@ -333,6 +348,13 @@ export function VoiceSystem(props: VoiceSystemProps) {
       const command = understand(text, products, categories);
       const previousOffer = offer;
       offer = null;
+      // People talking nearby: long, and about nothing the shop has
+      const named = 'items' in command && command.items.some((item) => item.matches.length > 0);
+      if (!named && command.type !== 'checkout' && text.trim().split(/\s+/).length > MAX_COMMAND_WORDS) {
+        show(PHRASES.again);
+        offer = previousOffer;
+        return false;
+      }
       // What "it" means: the product on screen, or the last one talked about
       const it = productOnScreen ?? lastProduct;
       const quantity = quantityIn(text);
@@ -378,8 +400,10 @@ export function VoiceSystem(props: VoiceSystemProps) {
           if (previousOffer === 'checkout') return checkout();
           if (previousOffer === 'product') return carryOut('buy');
           // "Anything else?" "Yes."
-          await say(previousOffer === 'more' ? PHRASES.nextProduct : PHRASES.again);
-          if (previousOffer === 'more') offer = 'more';
+          if (previousOffer === 'more') {
+            await say(PHRASES.nextProduct);
+            offer = 'more';
+          } else show(PHRASES.again);
           return false;
         case 'show': {
           const product = command.items[0] ? (await pick(command.items[0]))[0] : it;
@@ -415,7 +439,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
             }
           }
           if (wanted === null) {
-            await say(PHRASES.again);
+            show(PHRASES.again);
             return false;
           }
           actions.setQuantity(product, wanted);
@@ -467,7 +491,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         default:
           // Just a number after a product was shown: how many to buy
           if (previousOffer === 'product' && quantity !== null) return carryOut(`buy ${quantity}`);
-          await say(PHRASES.again);
+          show(PHRASES.again);
           offer = previousOffer;
           return false;
       }
@@ -541,6 +565,9 @@ export function VoiceSystem(props: VoiceSystemProps) {
 
   return (
     <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={[styles.layer, { paddingTop: insets.top }]}>
+      {props.blurPage && <PageBlur page={props.page} />}
+      {/* Gives way first when the window needs the room, as with the keyboard open on a small phone */}
+      <Animated.View pointerEvents="none" style={[styles.topBarSpace, { height: top }]} />
       <SystemFrame>
         <View style={styles.titleRow}>
           <Pressable onPress={props.onBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Shrink Assistant" style={[styles.close, styles.back]}>
@@ -767,7 +794,7 @@ function VoiceLevel({ level }: { level: Animated.Value }) {
   );
 }
 
-// The symbol inside a glowing circle: rings spread from it while listening, and it beats while speaking
+// The glowing symbol: rings spread from it while listening, and it beats while speaking
 function Orb({ status }: { status: Status }) {
   const pulse = useRef(new Animated.Value(0)).current;
 
@@ -794,7 +821,7 @@ function Orb({ status }: { status: Status }) {
           transform: [{ scale: status === 'speaking' ? pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.07, 1] }) : 1 }],
         }]}
       >
-        <AssistantSymbol size={30} color={ICE} sparkle="#FFD60A" />
+        <AssistantSymbol size={72} />
       </Animated.View>
     </View>
   );
@@ -808,7 +835,8 @@ const GLOW = { textShadowColor: 'rgba(95, 208, 255, 0.85)', textShadowOffset: { 
 
 const styles = StyleSheet.create({
   layer: { bottom: 0, justifyContent: 'flex-start', left: 0, position: 'absolute', right: 0, top: 0, zIndex: 50 },
-  window: { ...GLASS, borderColor: CYAN, borderWidth: 1, boxShadow: '0px 0px 22px rgba(64, 180, 255, 0.55), inset 0px 0px 30px rgba(64, 170, 255, 0.25)', flexShrink: 1, margin: 14, padding: 16 },
+  window: { ...GLASS, borderColor: CYAN, borderWidth: 1, boxShadow: '0px 0px 22px rgba(64, 180, 255, 0.55), inset 0px 0px 30px rgba(64, 170, 255, 0.25)', flexShrink: 1, marginHorizontal: 9, marginVertical: 14, padding: 18 },
+  topBarSpace: { flexShrink: 1000 },
   innerBorder: { borderColor: CYAN_SOFT, borderWidth: 1, bottom: 4, left: 4, position: 'absolute', right: 4, top: 4 },
   // The bright bars along the top and bottom, a little wider than the window
   edge: { backgroundImage: `linear-gradient(to right, transparent, ${CYAN} 15%, #FFFFFF 50%, ${CYAN} 85%, transparent)`, boxShadow: `0px 0px 10px ${CYAN}`, height: 3, left: -8, position: 'absolute', right: -8 },
@@ -818,21 +846,22 @@ const styles = StyleSheet.create({
   alertIcon: { alignItems: 'center', borderColor: ICE, borderRadius: 12, borderWidth: 1.5, height: 24, justifyContent: 'center', width: 24 },
   alertMark: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '800', lineHeight: 18 },
   titleBox: { borderColor: CYAN_SOFT, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 4 },
-  title: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '700', letterSpacing: 2.5 },
+  title: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 16, fontWeight: '700', letterSpacing: 2.5 },
   close: { alignItems: 'center', height: 28, justifyContent: 'center', position: 'absolute', width: 28 },
   back: { left: -4 },
   talkRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 8 },
-  words: { flex: 1, gap: 4, justifyContent: 'center', minHeight: 70 },
-  reply: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 15, fontWeight: '600', lineHeight: 21 },
-  heard: { color: '#A9E4FF', fontFamily: FONT_FAMILY, fontSize: 13, lineHeight: 18 },
+  words: { flex: 1, gap: 4, justifyContent: 'center', minHeight: 86 },
+  reply: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 17, fontWeight: '600', lineHeight: 24 },
+  heard: { color: '#A9E4FF', fontFamily: FONT_FAMILY, fontSize: 14.5, lineHeight: 20 },
   statusRow: { alignItems: 'center', flexDirection: 'row', gap: 10, height: 20 },
-  status: { color: CYAN, fontFamily: FONT_FAMILY, fontSize: 12 },
-  bars: { alignItems: 'center', flexDirection: 'row', gap: 3, height: 20 },
+  status: { color: CYAN, fontFamily: FONT_FAMILY, flexShrink: 0, fontSize: 13 },
+  // Cut short on narrow phones, so the words beside them stay on one line
+  bars: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 3, height: 20, overflow: 'hidden' },
   bar: { backgroundColor: CYAN, borderRadius: 1.5, height: 20, width: 3 },
-  orbArea: { alignItems: 'center', height: 72, justifyContent: 'center', width: 72 },
-  orb: { alignItems: 'center', backgroundColor: 'rgba(20, 70, 130, 0.55)', borderColor: CYAN, borderRadius: 30, borderWidth: 1.5, boxShadow: '0px 0px 16px rgba(95, 208, 255, 0.6)', height: 60, justifyContent: 'center', width: 60 },
-  orbPaused: { borderColor: CYAN_SOFT, boxShadow: 'none' },
-  orbRing: { borderColor: CYAN, borderRadius: 30, borderWidth: 1.5, height: 60, position: 'absolute', width: 60 },
+  orbArea: { alignItems: 'center', height: 86, justifyContent: 'center', width: 86 },
+  orb: { borderRadius: 36, boxShadow: '0px 0px 16px rgba(95, 208, 255, 0.6)', height: 72, width: 72 },
+  orbPaused: { boxShadow: 'none', opacity: 0.5 },
+  orbRing: { borderColor: CYAN, borderRadius: 36, borderWidth: 1.5, height: 72, position: 'absolute', width: 72 },
   option: { alignItems: 'center', backgroundColor: 'rgba(64, 160, 255, 0.16)', borderColor: CYAN_SOFT, borderWidth: 1, flexDirection: 'row', gap: 10, marginTop: 6, minHeight: 44, paddingHorizontal: 10, paddingVertical: 4 },
   optionNumber: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 17, fontWeight: '800', width: 16 },
   optionUnit: { color: '#B9D9EE', fontFamily: FONT_FAMILY, fontSize: 12 },

@@ -1,5 +1,5 @@
 ﻿import { StatusBar } from 'expo-status-bar';
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { ComponentRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { FONT_FAMILY, Text, TextInput } from './src/components/Typography';
 import * as Clipboard from 'expo-clipboard';
@@ -32,6 +32,7 @@ import { DealsCountdown } from './src/components/DealsCountdown';
 import { TrustStrip } from './src/components/TrustStrip';
 import { categoryTint } from './src/config/categoryColors';
 import { ProductRail } from './src/components/ProductRail';
+import { BlurTargetView } from 'expo-blur';
 import { HEADER_WAVE_HEIGHT, HeaderWave } from './src/components/HeaderWave';
 import { PromoTicker } from './src/components/PromoTicker';
 import { AssistantBubble } from './src/components/AssistantBubble';
@@ -101,6 +102,12 @@ function MainApp() {
   // Shrunk back to the symbol, not listening; a tap on it goes on with the same conversation
   const [voiceSmall, setVoiceSmall] = useState(false);
   const [voiceCheckout, setVoiceCheckout] = useState(false);
+  // Height of the yellow header on Home and Categories; the Assistant opens below it
+  const [shopHeaderHeight, setShopHeaderHeight] = useState(0);
+  // What is blurred behind the Assistant: the page without the Assistant itself
+  const pageRef = useRef<ComponentRef<typeof View>>(null);
+  // An order is being placed or paid for
+  const [paying, setPaying] = useState(false);
   const voiceCheckoutDoneRef = useRef<((outcome: CheckoutOutcome) => void) | null>(null);
 
   // Checkout reached the payment step, needs something filled in, or was left (null)
@@ -553,6 +560,7 @@ function MainApp() {
           mode={activeTab === 'home' ? 'home' : 'categories'}
           covered={Boolean(selectedMainCategory || selectedCategory || selectedProduct)}
           cart={cart}
+          onHeaderHeight={setShopHeaderHeight}
           onOpenProfile={() => changeTab('profile')}
           onOpenCategory={openCategory}
           searchText={searchText}
@@ -653,6 +661,19 @@ function MainApp() {
     }),
   };
 
+  // Out of checkout it goes back to the cart first, so the order can still be changed, or Home once it has been placed
+  const openAssistant = () => {
+    if (checkoutOpen) {
+      if (cart.length > 0) goBackOneStep();
+      else handleOrderComplete();
+    }
+    setVoiceOpen(true);
+    setVoiceSmall(false);
+  };
+
+  // Home or Categories itself is on screen, with the yellow header
+  const onShopTab = (activeTab === 'home' || activeTab === 'categories') && atTabRoot && !checkoutOpen && !cartScreenOpen;
+
   if (loading) {
     // The shape of Home in grey, so the page appears to fill in rather than pop in after a spinner
     return (
@@ -674,48 +695,52 @@ function MainApp() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
-      {/* Carries the yellow header up behind the phone's status bar on Home and Categories */}
-      {(activeTab === 'home' || activeTab === 'categories') && atTabRoot && !checkoutOpen && !cartScreenOpen && (
-        <SafeAreaView edges={['top']} pointerEvents="none" style={styles.statusBarHeader} />
-      )}
-      {checkoutOpen ? (
-        <CheckoutScreen
-          cart={cart}
-          total={cartTotal}
-          orderData={currentOrder}
-          autopilot={voiceCheckout}
-          onAutopilotDone={finishVoiceCheckout}
-          onBack={() => { finishVoiceCheckout(null); setCheckoutOpen(false); setCartScreenOpen(true); }}
-          onOrderComplete={handleOrderComplete}
-          onViewOrders={handleViewOrders}
-          onClearCart={clearCart}
-        />
-      ) : cartScreenOpen ? (
-        <CartScreen cart={cart} total={cartTotal} onChangeQuantity={changeQuantity} onBack={() => setCartScreenOpen(false)} onCheckout={() => { closeVoice(); openCheckout(); }} />
-      ) : (
-        // Pictures fly into the cart bar only while it is on screen
-        <FlyToCartProvider targetVisible={atTabRoot}>
-          {mainScreen}
-          {/* Category and product pages are full screen; only the tab roots show the bottom bar, with the cart above it */}
-          {atTabRoot && cartCount > 0 && <CartBar count={cartCount} onPress={openCart} />}
-          {atTabRoot && <BottomNavigation activeTab={activeTab} onChange={changeTab} />}
-          {!atTabRoot && addedNotice && (
-            <AddedToCartBar
-              key={addedNotice.key}
-              name={addedNotice.name}
-              aboveProductBar={Boolean(selectedProduct)}
-              onViewCart={() => { setAddedNotice(null); openCart(); }}
-              onDone={() => setAddedNotice(null)}
-            />
+    <View style={{ flex: 1 }}>
+      <BlurTargetView ref={pageRef} style={{ flex: 1 }}>
+        <SafeAreaView style={styles.safeArea}>
+          <StatusBar style="dark" />
+          {/* Carries the yellow header up behind the phone's status bar on Home and Categories */}
+          {onShopTab && (
+            <SafeAreaView edges={['top']} pointerEvents="none" style={styles.statusBarHeader} />
           )}
-        </FlyToCartProvider>
-      )}
-      {/* The only way into the Assistant. Not over checkout, where it has nothing to do */}
-      {(!voiceOpen || voiceSmall) && !checkoutOpen && (
-        <AssistantBubble onPress={() => { setVoiceOpen(true); setVoiceSmall(false); }} />
-      )}
+          {checkoutOpen ? (
+            <CheckoutScreen
+              cart={cart}
+              total={cartTotal}
+              orderData={currentOrder}
+              autopilot={voiceCheckout}
+              onAutopilotDone={finishVoiceCheckout}
+              onPayingChange={setPaying}
+              onBack={() => { finishVoiceCheckout(null); setCheckoutOpen(false); setCartScreenOpen(true); }}
+              onOrderComplete={handleOrderComplete}
+              onViewOrders={handleViewOrders}
+              onClearCart={clearCart}
+            />
+          ) : cartScreenOpen ? (
+            <CartScreen cart={cart} total={cartTotal} onChangeQuantity={changeQuantity} onBack={() => setCartScreenOpen(false)} onCheckout={() => { closeVoice(); openCheckout(); }} />
+          ) : (
+            // Pictures fly into the cart bar only while it is on screen
+            <FlyToCartProvider targetVisible={atTabRoot}>
+              {mainScreen}
+              {/* Category and product pages are full screen; only the tab roots show the bottom bar, with the cart above it */}
+              {atTabRoot && cartCount > 0 && <CartBar count={cartCount} onPress={openCart} />}
+              {atTabRoot && <BottomNavigation activeTab={activeTab} onChange={changeTab} />}
+              {!atTabRoot && addedNotice && (
+                <AddedToCartBar
+                  key={addedNotice.key}
+                  name={addedNotice.name}
+                  aboveProductBar={Boolean(selectedProduct)}
+                  onViewCart={() => { setAddedNotice(null); openCart(); }}
+                  onDone={() => setAddedNotice(null)}
+                />
+              )}
+            </FlyToCartProvider>
+          )}
+        </SafeAreaView>
+      </BlurTargetView>
+      {/* The only way into the Assistant, on every page. Only a payment under way is left alone: opening it there would leave
+          the payment page */}
+      {(!voiceOpen || voiceSmall) && !paying && <AssistantBubble onPress={openAssistant} />}
       {voiceOpen && (
         <VoiceSystem
           products={products}
@@ -723,13 +748,17 @@ function MainApp() {
           cart={cart}
           productOnScreen={selectedProduct}
           small={voiceSmall}
+          page={pageRef}
+          // Checkout stays sharp: there the customer reads the order and pays
+          blurPage={!checkoutOpen}
+          topBarHeight={onShopTab ? shopHeaderHeight : BACK_BAR_HEIGHT}
           onSmallChange={setVoiceSmall}
           onBack={shrinkVoice}
           actions={voiceActions}
           onClose={closeVoice}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -974,7 +1003,7 @@ function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
 
         <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" hitSlop={6} style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
           {/* A plain outline person in the dark green of the header texts */}
-          <MaterialCommunityIcons name="account-outline" size={30} color="#173B2B" />
+          <MaterialCommunityIcons name="account-outline" size={25} color="#173B2B" />
         </Pressable>
       </View>
 
@@ -1076,7 +1105,7 @@ function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (categor
   );
 }
 
-function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; cart: CartItem[]; onOpenProfile: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
+function CategoriesScreen({ mode, covered, onHeaderHeight, cart, onOpenProfile, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; onHeaderHeight: (height: number) => void; cart: CartItem[]; onOpenProfile: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
   const searchingProducts = searchText.trim().length > 0;
 
   // Home rails: the biggest current discounts, and the most-sold products from the backend
@@ -1133,6 +1162,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, 
   const [searchHeight, setSearchHeight] = useState(0);
   const [tickerHeight, setTickerHeight] = useState(0);
   const headerHeight = brandHeight + searchHeight + (showTicker ? tickerHeight : 0);
+  useEffect(() => { onHeaderHeight(headerHeight); }, [headerHeight, onHeaderHeight]);
   const scrollY = useRef(new Animated.Value(0)).current;
   const collapseDistance = Math.max(brandHeight, 1);
   const headerTranslate = scrollY.interpolate({ inputRange: [0, collapseDistance], outputRange: [0, -brandHeight], extrapolate: 'clamp' });
@@ -1467,7 +1497,7 @@ const UPI_APPS: UPIApp[] = [
 // How long the voice assistant rests on each checkout step, so the customer can see it
 const AUTOPILOT_STEP_MS = 900;
 
-function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, onBack, onOrderComplete, onViewOrders, onClearCart }: {
+function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, onPayingChange, onBack, onOrderComplete, onViewOrders, onClearCart }: {
   cart: CartItem[];
   total: number;
   orderData: CreateOrderResponse | null;
@@ -1475,6 +1505,8 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, on
   // own choice: it never places the order
   autopilot: boolean;
   onAutopilotDone: (outcome: CheckoutOutcome) => void;
+  // From placing the order until it is paid for
+  onPayingChange: (paying: boolean) => void;
   onBack: () => void;
   onOrderComplete: () => void;
   onViewOrders: () => void;
@@ -1546,6 +1578,12 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, on
     // Runs again when an amount changes, so the total passed on is the one on screen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autopilot, paymentStep, toPay, onAutopilotDone]);
+
+  const paying = paymentStep === 'creating' || paymentStep === 'payment' || paymentStep === 'submitted';
+  useEffect(() => {
+    onPayingChange(paying);
+    return () => onPayingChange(false);
+  }, [paying, onPayingChange]);
 
   const handlePlaceOrder = async () => {
     if (!user || !token) {
@@ -2420,6 +2458,8 @@ export default function App() {
   );
 }
 
+// About the height of the bar with the back button on the other pages
+const BACK_BAR_HEIGHT = 64;
 // The shop's yellow
 const HEADER_YELLOW = '#FFD60A';
 
@@ -2471,7 +2511,7 @@ const styles = StyleSheet.create({
   categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
   unit: { color: '#5F6F66', fontSize: 13, marginTop: 3 },
   // A circle in the logo box's soft yellow, sitting a little higher than the logo
-  profileButton: { alignItems: 'center', backgroundColor: LOGO_YELLOW, borderRadius: 19, height: 38, justifyContent: 'center', marginTop: -10, width: 38 },
+  profileButton: { alignItems: 'center', backgroundColor: LOGO_YELLOW, borderRadius: 16, height: 32, justifyContent: 'center', marginTop: -10, width: 32 },
   profileButtonPressed: { opacity: 0.5 },
   // Floats above the page
   addedBar: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 14, bottom: 16, boxShadow: '0px 8px 20px rgba(23, 59, 43, 0.35)', elevation: 10, flexDirection: 'row', gap: 10, left: 14, paddingHorizontal: 12, paddingVertical: 10, position: 'absolute', right: 14 },

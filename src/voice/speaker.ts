@@ -22,28 +22,54 @@ function findVoice(): Promise<string | undefined> {
   return systemVoice;
 }
 
-// Reads a line aloud, a little lower and brisker than normal. Resolves when it has been said, or after about as long as
-// it would take when the device has no voice, so the text can still be read on screen
+// How often to check whether the voice is still speaking
+const CHECK_MS = 250;
+// A voice that hasn't begun after this long isn't going to
+const START_MS = 3000;
+
+// Reads a line aloud, a little lower and brisker than normal. Resolves once it is really silent again, because the
+// microphone opens next and would otherwise hear the rest of the line. When the device has no voice it resolves after about
+// as long as the line takes to read on screen
 export function speak(text: string, language: string): { done: Promise<void>; cancel: () => void } {
-  let finish = () => {};
-  let cancelled = false;
-  const done = new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 1500 + text.length * 85);
-    finish = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-  });
+  let finished = false;
+  let resolveDone = () => {};
+  let check: ReturnType<typeof setInterval> | undefined;
+  const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearInterval(check);
+    resolveDone();
+  };
+
+  const begun = Date.now();
+  const readingMs = 1500 + text.length * 85;
+  // Far longer than any voice needs; only for one that gets stuck
+  const longestMs = 6000 + text.length * 250;
+  let started = false;
+  check = setInterval(() => {
+    const elapsed = Date.now() - begun;
+    if (elapsed > longestMs) {
+      Speech.stop();
+      finish();
+    } else if (started) {
+      // Some browsers forget to say that a line has ended
+      Speech.isSpeakingAsync().then((speaking) => { if (!speaking) finish(); }).catch(() => {});
+    } else if (elapsed > Math.max(START_MS, readingMs)) {
+      Speech.stop();
+      finish();
+    }
+  }, CHECK_MS);
+
   // Some browsers never list their voices, so this doesn't wait long for them
   Promise.race([findVoice(), new Promise<undefined>((resolve) => { setTimeout(resolve, 400); })]).then((voice) => {
-    if (cancelled) return;
-    // A refused or missing voice is left to the timer above
-    Speech.speak(text, { language, voice, pitch: 0.88, rate: 1.1, onDone: () => finish(), onStopped: () => finish() });
+    if (finished) return;
+    // A refused or missing voice is left to the check above
+    Speech.speak(text, { language, voice, pitch: 0.88, rate: 1.1, onStart: () => { started = true; }, onDone: finish, onStopped: finish });
   }).catch(() => {});
   return {
     done,
     cancel: () => {
-      cancelled = true;
       finish();
       Speech.stop();
     },
@@ -52,15 +78,17 @@ export function speak(text: string, language: string): { done: Promise<void>; ca
 
 const CHIMES = {
   open: require('../../assets/sounds/system-open.wav'),
-  heard: require('../../assets/sounds/system-heard.wav'),
   done: require('../../assets/sounds/system-done.wav'),
 };
 const players: Partial<Record<keyof typeof CHIMES, AudioPlayer>> = {};
 
-// The System's short sounds: window opening, sentence heard, quest complete. Never worth an error if they can't play
+const CHIME_VOLUME = 0.3;
+
+// The System's short, soft sounds: window opening and quest complete. Never worth an error if they can't play
 export function chime(name: keyof typeof CHIMES): void {
   try {
     const player = (players[name] ??= createAudioPlayer(CHIMES[name]));
+    player.volume = CHIME_VOLUME;
     player.seekTo(0).catch(() => {});
     player.play();
   } catch { /* silent */ }

@@ -4,7 +4,7 @@ const items = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
 // language the app is in
 export const PHRASES = {
   greeting: 'Welcome, dear customer. Tell me everything you need.',
-  again: 'Command not recognized. Say, buy two cement and one drip kit.',
+  again: 'I did not get that. Say, buy two cement and one drip kit.',
   // Said when the customer asks the Assistant to wait
   waiting: 'Take your time. Say continue when you are ready.',
   blocked: 'The microphone is not available. Please type your command.',
