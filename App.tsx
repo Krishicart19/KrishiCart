@@ -1208,13 +1208,19 @@ function CategoriesScreen({ mode, covered, onHeaderHeight, cart, onOpenProfile, 
     <View style={styles.page}>
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={[styles.categorySections, { paddingTop: headerHeight + HEADER_WAVE_HEIGHT + 8 }, cart.length > 0 ? styles.clearOfCartBar : styles.clearOfTabStrip]}
+        // As wide as the screen, so the yellow behind the ads reaches its edges
+        style={styles.fullWidth}
+        contentContainerStyle={[styles.categorySections, styles.gutter, { paddingTop: headerHeight + HEADER_WAVE_HEIGHT + 8 }, cart.length > 0 ? styles.clearOfCartBar : styles.clearOfTabStrip]}
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
-        {mode === 'home' && !searchingProducts && <AdCarousel slides={promotions.topAds} />}
-        {mode === 'home' && !searchingProducts && <FirstOrderOfferStrip />}
+        {mode === 'home' && !searchingProducts && (
+          <View style={[styles.fullWidth, styles.gutter, styles.topAds]}>
+            <AdCarousel slides={promotions.topAds} />
+            <FirstOrderOfferStrip />
+          </View>
+        )}
 
         {searchingProducts && matchingProducts.length > 0 && (
           <View style={styles.categorySection}>
@@ -1286,8 +1292,11 @@ function CategoriesScreen({ mode, covered, onHeaderHeight, cart, onOpenProfile, 
               onChangeQuantity={onChangeQuantity}
               onOpen={onOpenProduct}
             />
-            <AdGrid tiles={promotions.offerTiles ?? []} />
-            <AdCarousel slides={promotions.bottomAds} />
+            {/* Reaches down to the end of the page, behind the bottom bar */}
+            <View style={[styles.fullWidth, styles.gutter, styles.bottomAds, cart.length > 0 ? styles.bottomAdsWithCart : styles.bottomAdsWithoutCart]}>
+              <AdGrid tiles={promotions.offerTiles ?? []} />
+              <AdCarousel slides={promotions.bottomAds} />
+            </View>
           </>
         )}
 
@@ -2458,6 +2467,8 @@ export default function App() {
   );
 }
 
+// Behind the ads: the shop's yellow, but paler
+const ADS_YELLOW = '#FFE478';
 // About the height of the bar with the back button on the other pages
 const BACK_BAR_HEIGHT = 64;
 // The shop's yellow
@@ -2474,6 +2485,14 @@ const styles = StyleSheet.create({
   // Floating header (Home and Categories); left/right match the page gutter so the search bar lines up with the content. Vertical spacing:
   // 24 above the logo, 10 between PIN code and search bar (2 + 8), 10 between search bar and running note (8 + 2)
   // Yellow from edge to edge; each part pads its own content to the page gutter
+  // Undoes the page's side margins, and gives them back to what is inside
+  fullWidth: { marginHorizontal: -SCREEN_GUTTER },
+  gutter: { paddingHorizontal: SCREEN_GUTTER },
+  // The header's yellow runs out softly behind the first ads, starting under the header's wave, and comes back behind the last
+  topAds: { backgroundImage: `linear-gradient(to bottom, ${ADS_YELLOW}, #FFFFFF)`, marginTop: -(HEADER_WAVE_HEIGHT + 8), paddingTop: HEADER_WAVE_HEIGHT + 8 },
+  bottomAds: { backgroundImage: `linear-gradient(to bottom, #FFFFFF, ${ADS_YELLOW})`, paddingTop: 12 },
+  bottomAdsWithCart: { marginBottom: -158, paddingBottom: 158 },
+  bottomAdsWithoutCart: { marginBottom: -106, paddingBottom: 106 },
   floatingHeader: { left: 0, position: 'absolute', right: 0, top: 0, zIndex: 2 },
   floatingHeaderBrand: { backgroundColor: HEADER_YELLOW, paddingBottom: 2, paddingHorizontal: SCREEN_GUTTER, paddingTop: 24 },
   floatingHeaderSearch: { backgroundColor: HEADER_YELLOW, paddingBottom: 10, paddingHorizontal: SCREEN_GUTTER, paddingTop: 8 },
