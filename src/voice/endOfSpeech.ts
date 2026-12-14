@@ -3,7 +3,7 @@ export const SAMPLE_RATE = 16000;
 // The server takes at most 15 seconds
 const MAX_SECONDS = 14;
 // Long enough to think of the next product in a list, short enough to feel quick
-const PAUSE_SECONDS = 1.1;
+const PAUSE_SECONDS = 0.8;
 const GIVE_UP_SECONDS = 8;
 // Kept from before the first loud moment, so the start of the first word isn't cut off
 const LEAD_IN_SECONDS = 0.4;

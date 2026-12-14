@@ -48,7 +48,7 @@ export function PromoTicker({ messages }: PromoTickerProps) {
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: '#FFF8E1', borderRadius: 8, height: 30, justifyContent: 'center', marginTop: 2, overflow: 'hidden' },
+  container: { height: 30, justifyContent: 'center', marginTop: 2, overflow: 'hidden' },
   // Wide track so the single-line text is never wrapped or clipped by the container width
   track: { flexDirection: 'row', left: 0, position: 'absolute', width: 10000 },
   text: { color: '#173B2B', fontSize: 13, fontWeight: '600' },

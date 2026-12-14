@@ -49,5 +49,6 @@ export const resetPasswordLimiter = attemptsPerIp(20, FIFTEEN_MINUTES);
 export const profileUpdateLimiter = attemptsPerIp(20, FIFTEEN_MINUTES);
 // Writing or editing reviews; generous for real customers, a wall for scripts
 export const reviewLimiter = attemptsPerIp(30, FIFTEEN_MINUTES);
-// Understanding speech is heavy work for the server; plenty for a long shopping conversation
-export const voiceLimiter = attemptsPerIp(150, FIFTEEN_MINUTES);
+// Understanding speech is heavy work for the server. The app listens all the way to payment, also while the customer talks
+// to someone else, so this leaves room for a sentence every three seconds
+export const voiceLimiter = attemptsPerIp(300, FIFTEEN_MINUTES);

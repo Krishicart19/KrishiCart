@@ -1,10 +1,14 @@
+import os from 'os';
 import path from 'path';
 import type { AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 
-// Turns a customer's spoken sentence into text with the Whisper speech model, running on this server: no outside
-// service hears the recording, and nothing is stored. The model (about 80 MB) is downloaded once, on first use.
-// VOICE_MODEL in backend/.env can name another one, e.g. onnx-community/whisper-tiny.en, which is faster but less exact
-const MODEL = process.env.VOICE_MODEL || 'onnx-community/whisper-base.en';
+// Turns a customer's spoken sentence into text with the Moonshine speech model (English only), running on this server:
+// no outside service hears the recording, and nothing is stored. The model (about 30 MB) is downloaded once, on first use.
+// It only works through the sound it is given, where Whisper always takes 30 seconds' worth, so it is many times faster.
+// VOICE_MODEL in backend/.env can name another one, e.g. onnx-community/moonshine-base-ONNX: a little slower, a little more exact
+const MODEL = process.env.VOICE_MODEL || 'onnx-community/moonshine-tiny-ONNX';
+// One thread per real core; most processors count each core twice, and using them all makes recognition slower
+const THREADS = Math.max(1, Math.floor(os.cpus().length / 2));
 
 export const SAMPLE_RATE = 16000;
 export const MAX_SECONDS = 15;
@@ -30,7 +34,11 @@ function loadModel(): Promise<AutomaticSpeechRecognitionPipeline> {
     const loading = (async () => {
       const { env, pipeline } = await import('@huggingface/transformers');
       env.cacheDir = path.join(__dirname, '../../.cache/voice');
-      return pipeline('automatic-speech-recognition', MODEL, { dtype: 'q8', device: 'cpu' });
+      return pipeline('automatic-speech-recognition', MODEL, {
+        dtype: 'q8',
+        device: 'cpu',
+        session_options: { intraOpNumThreads: THREADS, interOpNumThreads: 1 },
+      });
     })();
     model = loading;
     // A failed download is tried again next time
@@ -47,7 +55,11 @@ function loadModel(): Promise<AutomaticSpeechRecognitionPipeline> {
   return model;
 }
 
-// Whisper writes "[BLANK_AUDIO]" or "(wind blowing)" for noise, and tends to hear "Thank you." or "you" in silence
+// Moonshine is stopped after this many word pieces so it can't repeat itself endlessly. Its own limit rounds the seconds
+// down, which cut "remove cement" short to "remove"
+const maxPieces = (samples: Float32Array) => Math.ceil((samples.length / SAMPLE_RATE) * 6) + 2;
+
+// Speech models write "[BLANK_AUDIO]" or "(wind blowing)" for noise, and tend to hear "Thank you." or "you" in silence
 function cleanUp(text: string): string {
   const words = text.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
   return /^(thank you|thanks for watching|you|\W*)[.!]?$/i.test(words) ? '' : words;
@@ -72,7 +84,7 @@ export const VoiceService = {
     waiting += 1;
     const work = queue.then(async () => {
       const transcriber = await loadModel();
-      const result = await transcriber(samples);
+      const result = await transcriber(samples, /moonshine/i.test(MODEL) ? { max_new_tokens: maxPieces(samples) } : {});
       return cleanUp(Array.isArray(result) ? result.map((part) => part.text).join(' ') : result.text);
     });
     queue = work.catch(() => {});

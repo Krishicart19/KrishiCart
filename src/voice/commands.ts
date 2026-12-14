@@ -15,7 +15,7 @@ export type Command =
   // "buy" goes on to checkout afterwards, "add" waits for more products. An empty list means "it": the product on screen
   // or just mentioned
   | { type: 'buy' | 'add' | 'set' | 'show' | 'remove'; items: Wanted[] }
-  | { type: 'cart' | 'checkout' | 'orders' | 'home' | 'coupon' | 'help' | 'stop' | 'yes' | 'no' | 'unknown' };
+  | { type: 'cart' | 'checkout' | 'orders' | 'home' | 'coupon' | 'help' | 'back' | 'stop' | 'yes' | 'no' | 'unknown' };
 
 const MAX_QUANTITY = 1000;
 const MAX_MATCHES = 5;
@@ -38,9 +38,11 @@ const PLACES: [Command['type'], string[]][] = [
   ['home', ['home']],
   ['help', ['help']],
   ['no', ['no', 'not', 'dont', 'nothing']],
+  // Last, so "go back to the cart" is about the cart
+  ['back', ['back', 'previous']],
 ];
 const FILLERS = new Set(('a an the some of to in into on for from my me i we us you please can could would like will just now it this that these those them '
-  + 'hey hi hello system krishi krishicart product products item items with more also then want go do is are place apply use your '
+  + 'hey hi hello system assistant krishi krishicart product products item items with more also then want go do is are place apply use your page screen take '
   + 'bag bags pack packs packet packets piece pieces pcs box boxes unit units set number quantity').split(' '));
 const JOINERS = new Set(['and', 'plus']);
 // A number in front of one of these is the product's size ("50 kg cement"), not how many to buy
@@ -56,6 +58,8 @@ const ORDINALS: Record<string, number> = {
 
 // What speech recognition tends to write instead of shop words
 const MISHEARD: [RegExp, string][] = [
+  // "Wait, add two cement" is just the command; a "wait" by itself is handled by asksToWait
+  [/^(?:(?:ok|okay|no|please)[ ,.]+)?(?:wait|hold on|hang on)[ ,.!]+(?=\w)/, ''],
   [/^(?:by|bye|bi|buying)\b/, 'buy'],
   [/^bio[ -]?(?=\w)/, 'buy '],
   [/\bcheck(?:ing)? out\b/g, 'checkout'],
@@ -65,6 +69,7 @@ const MISHEARD: [RegExp, string][] = [
   // Ways to say the list is complete
   [/\b(?:no,? )?(?:that['’]?s|that is) (?:all|it|enough|everything)\b|\b(?:nothing|no) (?:else|more)\b|\bi(?: am|['’]?m) (?:done|finished)\b/g, 'done'],
   [/\b(?:lead|l e d|l\.e\.d\.?)(?= (?:bulb|light|panel|lamp))/g, 'led'],
+  [/\bsome (?:end|meant)\b/g, 'cement'],
   [/\bname cake\b/g, 'neem cake'],
   [/\bultra[ -]?te\w*ment\b/g, 'ultratech cement'],
   [/\bultra[ -]?(?:te\w*|tack|deck|take)\b/g, 'ultratech'],
@@ -208,7 +213,11 @@ export function understand(text: string, products: Product[], categories: Catego
   const verb = VERBS.find(([, list]) => words.some((word) => isOneOf(word, list) && !(places.includes('orders') && isOneOf(word, PLACES[1][1]))))?.[0];
 
   if (verb === 'stop') return { type: 'stop' };
-  if (places.includes('no')) return { type: 'no' };
+  if (places.includes('no')) {
+    if (!words.some((word) => isOneOf(word, CHECKOUT_WORDS))) return { type: 'no' };
+    // "No, check out" goes to checkout; "don't check out" must not
+    return { type: words.includes('dont') || words.includes('not') ? 'unknown' : 'checkout' };
+  }
 
   const items = readItems(words.filter((word) => !isOneOf(word, known)), products, categories);
   if (items.length > 0) {
@@ -228,6 +237,42 @@ export function understand(text: string, products: Product[], categories: Catego
   if (verb === 'buy') return { type: 'buy', items: [] };
   if (verb === 'yes') return { type: 'yes' };
   return { type: 'unknown' };
+}
+
+const LENGTH_OF_TIME = String.raw`(?:(?:a|an|one|two|five|ten|some|\d+) )?(?:more )?(?:minutes?|moments?|seconds?|secs?|while|bit|time)\b`;
+const WAIT = new RegExp(String.raw`\b(?:wait(?:ing)?|hold on|hang on|pause)\b(?: (?:for )?${LENGTH_OF_TIME})?`, 'g');
+// "One minute" alone also means wait, but only as a whole sentence: "a second drip kit" is a product
+const MOMENT = new RegExp(String.raw`^(?:(?:ok|okay|no|please|just|give me) )*${LENGTH_OF_TIME}(?: please)?$`);
+const CONTINUE = /^(?:(?:ok|okay|yes|now|please|hey|system|assistant|lets|i am|im|we are|were) )*(?:continue|resume|ready|carry on|go on|go ahead|start)\b ?(.*)$|^(?:ok |okay )?(?:i am|im|we are|were) back\b ?(.*)$/;
+const plain = (text: string) => text.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Whether a sentence asks for something by itself, rather than being talk around a "wait" such as "let me ask my wife"
+function asksForSomething(text: string, products: Product[], categories: Category[]): boolean {
+  const command = understand(text, products, categories);
+  if ('items' in command) return command.items.some((item) => item.matches.length > 0);
+  return !['unknown', 'yes', 'no'].includes(command.type);
+}
+
+// True for "wait", "hold on", "please wait, let me ask my wife". Not for "wait, add two cement", which is a command
+export function asksToWait(text: string, products: Product[], categories: Category[]): boolean {
+  const sentence = plain(text);
+  // "Weight" is how speech recognition sometimes writes a lone "wait"
+  if (MOMENT.test(sentence) || /^(?:please )?weight(?: please)?$/.test(sentence)) return true;
+  const rest = sentence.replace(WAIT, ' ').trim();
+  return rest !== sentence && !asksForSomething(rest, products, categories);
+}
+
+// While waiting, the customer may be talking to someone else, so only "continue", "check out" or "stop"
+// counts. Gives the command said along with it ("continue, add two cement"), an empty text for "continue" alone, and null
+// for everything else
+export function continuesWith(text: string, products: Product[], categories: Category[]): string | null {
+  const sentence = plain(text);
+  if (/^(?:please )?(?:stop|cancel|close|exit|quit)(?: please)?$/.test(sentence)) return 'stop';
+  if (/^(?:(?:ok|okay|yes|please|now|lets|go to|proceed to) )*check(?:ing)? ?out(?: please| now)*$/.test(sentence)) return 'checkout';
+  const match = CONTINUE.exec(sentence);
+  if (!match) return null;
+  const rest = match[1] ?? match[2] ?? '';
+  return asksForSomething(rest, products, categories) ? rest : '';
 }
 
 // How many, when a sentence is about "it": "buy two", "add five of them". Null when no number was said

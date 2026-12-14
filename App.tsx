@@ -1,6 +1,6 @@
 ﻿import { StatusBar } from 'expo-status-bar';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, FlatList, Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { FONT_FAMILY, Text, TextInput } from './src/components/Typography';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -34,7 +34,7 @@ import { categoryTint } from './src/config/categoryColors';
 import { ProductRail } from './src/components/ProductRail';
 import { HEADER_WAVE_HEIGHT, HeaderWave } from './src/components/HeaderWave';
 import { PromoTicker } from './src/components/PromoTicker';
-import { VoiceButton } from './src/components/VoiceButton';
+import { AssistantBubble } from './src/components/AssistantBubble';
 import { CheckoutOutcome, VoiceSystem } from './src/components/VoiceSystem';
 import { SplashIntro } from './src/components/SplashIntro';
 import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
@@ -100,9 +100,11 @@ function MainApp() {
   // Sign in / sign up open over the current screen; a guest who tried to check out continues to checkout once signed in
   const [authScreen, setAuthScreen] = useState<'signin' | 'signup' | 'forgot' | null>(null);
   const checkoutAfterSignInRef = useRef(false);
-  // The voice assistant, opened from the symbol in the header. While it takes the customer through checkout,
+  // The voice assistant, opened from its movable symbol. While it takes the customer through checkout,
   // voiceCheckout is on and what to call when that ends is kept in the ref
   const [voiceOpen, setVoiceOpen] = useState(false);
+  // Shrunk back to the symbol, not listening; a tap on it goes on with the same conversation
+  const [voiceSmall, setVoiceSmall] = useState(false);
   const [voiceCheckout, setVoiceCheckout] = useState(false);
   const voiceCheckoutDoneRef = useRef<((outcome: CheckoutOutcome) => void) | null>(null);
 
@@ -115,8 +117,21 @@ function MainApp() {
 
   const closeVoice = useCallback(() => {
     setVoiceOpen(false);
+    setVoiceSmall(false);
     finishVoiceCheckout(null);
   }, [finishVoiceCheckout]);
+
+  // Back in the Assistant, or the phone's back button, only shrinks it. During its own checkout that would let checkout run on
+  // unseen, so there it ends instead
+  const shrinkVoice = useCallback(() => {
+    if (voiceCheckout) closeVoice();
+    else setVoiceSmall(true);
+  }, [voiceCheckout, closeVoice]);
+
+  // Never listens while the customer signs in by hand; during its own checkout it waits for them instead
+  useEffect(() => {
+    if (authScreen && voiceOpen && !voiceCheckout) closeVoice();
+  }, [authScreen, voiceOpen, voiceCheckout, closeVoice]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -188,10 +203,11 @@ function MainApp() {
   // Handle Android back button
   useEffect(() => {
     const handleBackPress = () => {
-      // The voice assistant closes first; while sign in covers it, Back leaves sign in and ends it too
-      if (voiceOpen) {
-        closeVoice();
-        if (!authScreen) return true;
+      // The voice assistant shrinks first; while sign in covers it, Back leaves sign in and ends it too
+      if (voiceOpen && authScreen) closeVoice();
+      else if (voiceOpen && !voiceSmall) {
+        shrinkVoice();
+        return true;
       }
       // If sign in / sign up is open, close it
       if (authScreen) {
@@ -199,58 +215,15 @@ function MainApp() {
         setAuthScreen(null);
         return true;
       }
-      // If checkout is open, go back to cart
-      if (checkoutOpen) {
-        setCheckoutOpen(false);
-        setCartScreenOpen(true);
-        return true;
-      }
-      // If cart is open, close it
-      if (cartScreenOpen) {
-        setCartScreenOpen(false);
-        return true;
-      }
-      // If product detail is open, just close the product (stay on category page)
-      if (selectedProduct) {
-        const savedOffset = categoryScrollOffsetRef.current;
-        setSelectedProduct(null);
-        setTimeout(() => {
-          categoryListRef.current?.scrollToOffset({ offset: savedOffset, animated: false });
-        }, 100);
-        return true;
-      }
-      // If a category is selected, go back to categories list
-      if (selectedCategory) {
-        const savedOffset = categoriesScrollOffsetRef.current;
-        setSelectedCategory(null);
-        setSearchText('');
-        setTimeout(() => {
-          categoriesScrollRef.current?.scrollTo({ y: savedOffset, animated: false });
-        }, 100);
-        return true;
-      }
-      // If a main category is open, go back to the main category list
-      if (selectedMainCategory) {
-        setSelectedMainCategory(null);
-        return true;
-      }
-      // If on any other tab, go back to home
-      if (activeTab !== 'home') {
-        if (activeTab === 'categories') categoriesTabOffsetRef.current = categoriesScrollOffsetRef.current;
-        setActiveTab('home');
-        // Categories shares Home's scroll view, so start Home at the top rather than where Categories was
-        categoriesScrollRef.current?.scrollTo({ y: 0, animated: false });
-        return true;
-      }
-      // Allow default back behavior (exit app) only on the home screen
-      return false;
+      // On the home screen this is false, which leaves the app
+      return goBackOneStep();
     };
 
     if (Platform.OS !== 'web') {
       const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
       return () => subscription.remove();
     }
-  }, [authScreen, checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText, voiceOpen, closeVoice]);
+  }, [authScreen, checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText, voiceOpen, voiceSmall, closeVoice, shrinkVoice]);
 
   // Sync app state changes to navigation stack on web
   useEffect(() => {
@@ -512,6 +485,55 @@ function MainApp() {
     }, 100);
   }, []);
 
+  // One step back through the open screens; false when there is nothing to go back to. Used by the phone's back button and
+  // by the voice assistant
+  function goBackOneStep(): boolean {
+    // If checkout is open, go back to cart
+    if (checkoutOpen) {
+      setCheckoutOpen(false);
+      setCartScreenOpen(true);
+      return true;
+    }
+    // If cart is open, close it
+    if (cartScreenOpen) {
+      setCartScreenOpen(false);
+      return true;
+    }
+    // If product detail is open, just close the product (stay on category page)
+    if (selectedProduct) {
+      const savedOffset = categoryScrollOffsetRef.current;
+      setSelectedProduct(null);
+      setTimeout(() => {
+        categoryListRef.current?.scrollToOffset({ offset: savedOffset, animated: false });
+      }, 100);
+      return true;
+    }
+    // If a category is selected, go back to categories list
+    if (selectedCategory) {
+      const savedOffset = categoriesScrollOffsetRef.current;
+      setSelectedCategory(null);
+      setSearchText('');
+      setTimeout(() => {
+        categoriesScrollRef.current?.scrollTo({ y: savedOffset, animated: false });
+      }, 100);
+      return true;
+    }
+    // If a main category is open, go back to the main category list
+    if (selectedMainCategory) {
+      setSelectedMainCategory(null);
+      return true;
+    }
+    // If on any other tab, go back to home
+    if (activeTab !== 'home') {
+      if (activeTab === 'categories') categoriesTabOffsetRef.current = categoriesScrollOffsetRef.current;
+      setActiveTab('home');
+      // Categories shares Home's scroll view, so start Home at the top rather than where Categories was
+      categoriesScrollRef.current?.scrollTo({ y: 0, animated: false });
+      return true;
+    }
+    return false;
+  }
+
   function goBackToPreviousPage() {
     if (cartScreenOpen) {
       setCartScreenOpen(false);
@@ -564,7 +586,6 @@ function MainApp() {
           covered={Boolean(selectedMainCategory || selectedCategory || selectedProduct)}
           cart={cart}
           onOpenProfile={() => changeTab('profile')}
-          onOpenVoice={() => setVoiceOpen(true)}
           onOpenCategory={openCategory}
           searchText={searchText}
           onSearchChange={setSearchText}
@@ -665,10 +686,11 @@ function MainApp() {
       setCheckoutOpen(false);
       setCartScreenOpen(true);
     },
-    goTo: (tab: 'home' | 'orders') => {
+    goTo: (tab: 'home' | 'categories' | 'orders') => {
       setCheckoutOpen(false);
       changeTab(tab);
     },
+    goBack: goBackOneStep,
     startCheckout: () => new Promise<CheckoutOutcome>((resolve) => {
       voiceCheckoutDoneRef.current = resolve;
       setVoiceCheckout(true);
@@ -729,7 +751,7 @@ function MainApp() {
           onClearCart={clearCart}
         />
       ) : cartScreenOpen ? (
-        <CartScreen cart={cart} total={cartTotal} onChangeQuantity={changeQuantity} onBack={() => setCartScreenOpen(false)} onCheckout={openCheckout} />
+        <CartScreen cart={cart} total={cartTotal} onChangeQuantity={changeQuantity} onBack={() => setCartScreenOpen(false)} onCheckout={() => { closeVoice(); openCheckout(); }} />
       ) : (
         // Pictures fly into the cart bar only while it is on screen
         <FlyToCartProvider targetVisible={atTabRoot}>
@@ -748,6 +770,10 @@ function MainApp() {
           )}
         </FlyToCartProvider>
       )}
+      {/* The only way into the Assistant. Not over checkout, where it has nothing to do */}
+      {(!voiceOpen || voiceSmall) && !authScreen && !checkoutOpen && (
+        <AssistantBubble onPress={() => { setVoiceOpen(true); setVoiceSmall(false); }} />
+      )}
       {voiceOpen && (
         <VoiceSystem
           products={products}
@@ -756,6 +782,9 @@ function MainApp() {
           productOnScreen={selectedProduct}
           isAuthenticated={isAuthenticated}
           hidden={authScreen !== null}
+          small={voiceSmall}
+          onSmallChange={setVoiceSmall}
+          onBack={shrinkVoice}
           actions={voiceActions}
           onClose={closeVoice}
         />
@@ -1007,25 +1036,18 @@ function LanguageButton() {
 }
 
 // Logo, profile button and delivery PIN code: the part of the header that scrolls away on Home
-function BrandBar({ onOpenProfile, onOpenVoice }: { onOpenProfile: () => void; onOpenVoice: () => void; }) {
+function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
   const { user } = useAuth();
-  // On the narrowest phones a smaller name leaves room for the voice button in the middle
-  const narrow = useWindowDimensions().width < 350;
 
   return (
     <>
       <View style={styles.headerRow}>
         <View style={styles.brandBox}>
-          <Text style={[styles.brandText, narrow && styles.brandTextNarrow]}>Krishi</Text>
-          <Text style={[styles.brandText, styles.brandAccent, narrow && styles.brandTextNarrow]}>Cart</Text>
+          <Text style={styles.brandText}>Krishi</Text>
+          <Text style={[styles.brandText, styles.brandAccent]}>Cart</Text>
         </View>
 
         <View style={{ flex: 1 }} />
-
-        {/* Centred on the screen rather than in the gap, since the logo is wider than the profile button */}
-        <View pointerEvents="box-none" style={styles.headerEmblemSlot}>
-          <VoiceButton onPress={onOpenVoice} />
-        </View>
 
         <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
           {/* Round head over pill-shaped shoulders, yellow with a black border */}
@@ -1132,7 +1154,7 @@ function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (categor
   );
 }
 
-function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenVoice, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; cart: CartItem[]; onOpenProfile: () => void; onOpenVoice: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
+function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenCategory, searchText, onSearchChange, onAddToCart, onChangeQuantity, onOpenProduct, scrollRef, onScroll, categories, products }: { mode: 'home' | 'categories'; covered: boolean; cart: CartItem[]; onOpenProfile: () => void; onOpenCategory: (categoryId: string) => void; searchText: string; onSearchChange: (text: string) => void; onAddToCart: (product: Product) => void; onChangeQuantity: (productId: string, change: number) => void; onOpenProduct: (product: Product) => void; scrollRef: React.RefObject<ScrollViewInstance | null>; onScroll: (offset: number) => void; categories: Category[]; products: Product[]; }) {
   const searchingProducts = searchText.trim().length > 0;
 
   // Home rails: the biggest current discounts, and the most-sold products from the backend
@@ -1336,7 +1358,7 @@ function CategoriesScreen({ mode, covered, cart, onOpenProfile, onOpenVoice, onO
       {!covered && (
         <Animated.View style={[styles.floatingHeader, { transform: [{ translateY: headerTranslate }] }]}>
           <Animated.View style={[styles.floatingHeaderBrand, { opacity: headerFade }]} onLayout={(event) => setBrandHeight(event.nativeEvent.layout.height)}>
-            <BrandBar onOpenProfile={onOpenProfile} onOpenVoice={onOpenVoice} />
+            <BrandBar onOpenProfile={onOpenProfile} />
           </Animated.View>
           <View style={styles.floatingHeaderSearch} onLayout={(event) => setSearchHeight(event.nativeEvent.layout.height)}>
             {/* Hidden behind the running note on Home until that fades out */}
@@ -2510,15 +2532,14 @@ const styles = StyleSheet.create({
   floatingHeader: { left: 0, position: 'absolute', right: 0, top: 0, zIndex: 2 },
   floatingHeaderBrand: { backgroundColor: HEADER_YELLOW, paddingBottom: 2, paddingHorizontal: SCREEN_GUTTER, paddingTop: 24 },
   floatingHeaderSearch: { backgroundColor: HEADER_YELLOW, paddingBottom: 10, paddingHorizontal: SCREEN_GUTTER, paddingTop: 8 },
-  floatingHeaderTicker: { backgroundColor: HEADER_YELLOW, paddingBottom: 10, paddingHorizontal: SCREEN_GUTTER },
+  // No side padding: the running note has no box of its own, so it runs from edge to edge
+  floatingHeaderTicker: { backgroundColor: HEADER_YELLOW, paddingBottom: 10 },
   statusBarHeader: { backgroundColor: HEADER_YELLOW, left: 0, position: 'absolute', right: 0, top: 0 },
   headerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   // Dark green "Krishi", green "Cart"
   // A yellow rounded box behind the name; its left edge lines up with the search bar, and it is 42 tall, centred beside the 48 profile button.
-  // 23 is about the largest size that stays clear of the centred emblem on a 360-wide phone
   brandBox: { alignItems: 'baseline', backgroundColor: LOGO_YELLOW, borderRadius: 9, flexDirection: 'row', paddingHorizontal: 8, paddingVertical: 6 },
   brandText: { color: '#173B2B', fontSize: 23, fontWeight: '800', letterSpacing: 0.4, lineHeight: 30 },
-  brandTextNarrow: { fontSize: 18 },
   brandAccent: { color: '#1B7F3A', marginLeft: 1 },
   // First-order offer on Home: pale gold card with a dashed edge, the code in a dark pill
   offerStrip: { alignItems: 'center', backgroundColor: '#FFF8DC', borderColor: '#F2C94C', borderRadius: 14, borderStyle: 'dashed', borderWidth: 1.5, flexDirection: 'row', gap: 10, marginBottom: 16, marginTop: 4, paddingHorizontal: 12, paddingVertical: 10 },
@@ -2527,7 +2548,6 @@ const styles = StyleSheet.create({
   offerSubtitle: { color: '#5F6F66', fontSize: 12, lineHeight: 17, marginTop: 1 },
   offerCode: { backgroundColor: '#173B2B', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
   offerCodeText: { color: '#FFC107', fontSize: 12, fontWeight: '700', letterSpacing: 0.6 },
-  headerEmblemSlot: { alignItems: 'center', bottom: 0, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
   categoryHeading: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   greeting: { color: '#738078', fontSize: 13 },
   title: { color: '#173B2B', fontSize: 21, fontWeight: '700', lineHeight: 28 },

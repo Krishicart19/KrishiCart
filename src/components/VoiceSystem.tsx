@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Animated, AppState, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
+import { Animated, AppState, Easing, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { JagannathEmblem } from './JagannathEmblem';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AssistantSymbol } from './AssistantSymbol';
 import { FONT_FAMILY } from './Typography';
 import { FIRST_ORDER_COUPON } from '../config/coupons';
 import { useCoupon } from '../context/CouponContext';
 import type { CartItem, Category, Product } from '../types/catalog';
 import { sellingPrice } from '../utils/pricing';
-import { choose, quantityIn, understand, Wanted } from '../voice/commands';
+import { asksToWait, choose, continuesWith, quantityIn, understand, Wanted } from '../voice/commands';
 import { PHRASES, SPEECH_LANGUAGE, spokenForm } from '../voice/phrases';
 import { canListen, listen, prepareToListen } from '../voice/recognizer';
 import type { Heard } from '../voice/recognizer.types';
@@ -30,7 +31,9 @@ type VoiceActions = {
   // 0 takes the product out of the cart
   setQuantity: (product: Product, quantity: number) => void;
   openCart: () => void;
-  goTo: (tab: 'home' | 'orders') => void;
+  goTo: (tab: 'home' | 'categories' | 'orders') => void;
+  // False when there is no earlier screen
+  goBack: () => boolean;
   // Signs in if needed, then goes through checkout up to the payment method
   startCheckout: () => Promise<CheckoutOutcome>;
 };
@@ -43,15 +46,20 @@ type VoiceSystemProps = {
   isAuthenticated: boolean;
   // Out of sight while the customer signs in; the conversation goes on afterwards
   hidden: boolean;
+  // Shrunk: only the app's blinking symbol is shown, and the microphone is off until that is tapped
+  small: boolean;
+  onSmallChange: (small: boolean) => void;
+  // The window's back button
+  onBack: () => void;
   actions: VoiceActions;
   onClose: () => void;
 };
 
-type Status = 'speaking' | 'listening' | 'working' | 'paused';
-const STATUS_TEXT: Record<Status, string> = { speaking: 'Speaking', listening: 'Listening, speak now', working: 'Analyzing...', paused: 'Standby' };
+type Status = 'speaking' | 'listening' | 'waiting' | 'working' | 'paused';
+const STATUS_TEXT: Record<Status, string> = { speaking: 'Speaking', listening: 'Listening, speak now', waiting: 'Waiting, say continue', working: 'Analyzing...', paused: 'Standby' };
 const STEPS = ['Product', 'Cart', 'Address', 'Payment'];
-// After this many silences in a row the microphone is switched off until the symbol is tapped
-const MAX_SILENCES = 3;
+// Recognition may fail this many times in a row, e.g. on a weak connection, before the customer is asked to type
+const MAX_FAILURES = 3;
 
 // Thrown inside the conversation once the window has closed, so nothing after that point runs
 class ConversationOver extends Error {}
@@ -59,8 +67,19 @@ class ConversationOver extends Error {}
 const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 const countOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity, 0);
 const totalOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * sellingPrice(item), 0);
+const savedOn = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * (item.price - sellingPrice(item)), 0);
 
-// The voice assistant: a see-through, glowing "System" window over the bottom of the app, like the ones in fantasy games.
+// Products whose name or category contains what is typed in the command field
+const MAX_FOUND = 40;
+function searchProducts(typed: string, products: Product[], categories: Category[]): Product[] {
+  const wanted = typed.trim().toLowerCase();
+  const kinds = new Set(categories.filter((category) => category.name.toLowerCase().includes(wanted)).map((category) => category.id));
+  const byName = products.filter((product) => product.name.toLowerCase().includes(wanted));
+  const byKind = products.filter((product) => kinds.has(product.categoryId) && !byName.includes(product));
+  return [...byName, ...byKind].slice(0, MAX_FOUND);
+}
+
+// The voice assistant: a see-through, glowing "System" window over the top of the app, like the ones in fantasy games.
 // The customer names products, all at once or one after another, and it fills the cart. Once they say that is all, it goes
 // through checkout by itself and stops at the payment method. Choosing how to pay, placing the order and paying are always done by hand.
 // It works in English only, so it uses React Native's own Text, which the app's language setting doesn't translate.
@@ -73,6 +92,8 @@ export function VoiceSystem(props: VoiceSystemProps) {
   const [step, setStep] = useState(-1);
   const [typing, setTyping] = useState(() => !canListen());
   const [typed, setTyped] = useState('');
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
   // How loud the customer is right now, 0 to 1
   const level = useRef(new Animated.Value(0)).current;
 
@@ -84,6 +105,13 @@ export function VoiceSystem(props: VoiceSystemProps) {
   const wakeRef = useRef<(() => void) | null>(null);
   // Tapped or typed while the System was still speaking; taken as the next answer
   const queuedRef = useRef<string | null>(null);
+  // Tells the conversation that the window shrank or opened again
+  const resizedRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    // Falls silent at once when it shrinks in the middle of a sentence
+    if (props.small && status === 'speaking') wakeRef.current?.();
+    resizedRef.current?.();
+  }, [props.small]);
 
   useEffect(() => {
     let alive = true;
@@ -92,6 +120,8 @@ export function VoiceSystem(props: VoiceSystemProps) {
     // What "yes", "buy it" or a bare number would refer to
     let offer: 'product' | 'more' | 'checkout' | null = null;
     let lastProduct: Product | null = null;
+    // Whether a request is being carried out, so a question such as "How many?" may be open
+    let busy = false;
 
     const until = async <T,>(promise: Promise<T>): Promise<T> => {
       const value = await promise;
@@ -100,9 +130,15 @@ export function VoiceSystem(props: VoiceSystemProps) {
     };
     const pause = (ms: number) => until(new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
     const cartSummary = (): [number, string] => [countOf(latest.current.cart), rupees(totalOf(latest.current.cart))];
+    const saved = () => (savedOn(latest.current.cart) > 0 ? rupees(savedOn(latest.current.cart)) : null);
 
+    // The last thing said, repeated after a wait so the customer knows where they were
+    let lastSaid = '';
     const say = async (text: string) => {
+      lastSaid = text;
       setReply(text);
+      // Shrunk meanwhile: it stays silent, and the text is there when the window opens again
+      if (latest.current.small) return;
       setStatus('speaking');
       const speech = speak(spokenForm(text), SPEECH_LANGUAGE);
       cancelSound = speech.cancel;
@@ -115,26 +151,44 @@ export function VoiceSystem(props: VoiceSystemProps) {
       await pause(200);
     };
 
-    // Waits for the customer's next sentence, spoken or typed
-    const hear = async (): Promise<string> => {
-      let silences = 0;
+    // The customer's next sentence, spoken or typed. It listens until there is one, however long that takes. While waiting
+    // for "continue", a tap on the symbol also counts, as an empty text. Shrunk, it doesn't listen; opened again it does, and
+    // `reopened` says that this ended a wait
+    const nextSentence = async (waiting: boolean): Promise<{ text: string; byHand: boolean; reopened?: boolean }> => {
+      let failures = 0;
       for (;;) {
+        if (latest.current.small) {
+          setStatus('paused');
+          const before = cartSummary().join();
+          while (latest.current.small) await until(new Promise<void>((resolve) => { resizedRef.current = resolve; }));
+          voiceWorks = canListen();
+          // What was added by hand in the meantime is counted in
+          if (!busy && latest.current.cart.length > 0 && cartSummary().join() !== before) {
+            lastSaid = PHRASES.soFar(...cartSummary());
+            setReply(lastSaid);
+            offer = 'more';
+          }
+          if (waiting) return { text: '', byHand: true, reopened: true };
+        }
         if (queuedRef.current !== null) {
           const text = queuedRef.current;
           queuedRef.current = null;
           setHeard(text);
-          return text;
+          return { text, byHand: true };
         }
         setHeard('');
-        const typedText = new Promise<{ text: string }>((resolve) => { answerRef.current = (text) => resolve({ text }); });
+        const typedText = new Promise<{ text: string; byHand: true }>((resolve) => { answerRef.current = (text) => resolve({ text, byHand: true }); });
         const woken = new Promise<'woken'>((resolve) => { wakeRef.current = () => resolve('woken'); });
-        const paused = !voiceWorks || silences >= MAX_SILENCES;
-        setStatus(paused ? 'paused' : 'listening');
+        const resized = new Promise<'resized'>((resolve) => { resizedRef.current = () => resolve('resized'); });
+        const paused = !voiceWorks;
+        const since = Date.now();
+        setStatus(paused ? 'paused' : waiting ? 'waiting' : 'listening');
         const listening = paused ? null : listen(SPEECH_LANGUAGE, {
           onPartial: (text) => { if (alive) setHeard(text); },
           onLevel: (loudness) => Animated.timing(level, { toValue: loudness, duration: 90, useNativeDriver }).start(),
           onFinished: () => {
-            if (!alive) return;
+            // Talk with someone else during a wait isn't answered with a sound
+            if (!alive || waiting) return;
             chime('heard');
             setStatus('working');
           },
@@ -142,25 +196,58 @@ export function VoiceSystem(props: VoiceSystemProps) {
         if (listening) cancelSound = listening.cancel;
 
         // While listening, tapping the symbol does nothing: it is already listening
-        const outcome = await until<'woken' | Heard>(Promise.race(listening ? [typedText, listening.result] : [typedText, woken]));
+        const outcome = await until<'woken' | 'resized' | Heard | { text: string; byHand: true }>(
+          Promise.race([typedText, resized, ...(listening ? [listening.result] : []), ...(paused || waiting ? [woken] : [])]),
+        );
         answerRef.current = null;
         wakeRef.current = null;
-        if (outcome === 'woken') {
-          silences = 0;
+        if (outcome === 'resized') {
+          listening?.cancel();
+        } else if (outcome === 'woken') {
+          listening?.cancel();
+          failures = 0;
           voiceWorks = canListen();
+          if (waiting) return { text: '', byHand: true };
         } else if ('text' in outcome) {
           listening?.cancel();
           setHeard(outcome.text);
-          setStatus('working');
-          return outcome.text;
+          if (!waiting) setStatus('working');
+          return { text: outcome.text, byHand: 'byHand' in outcome };
         } else if (outcome.problem === 'silence') {
-          silences += 1;
-          if (silences >= MAX_SILENCES) setReply(PHRASES.waiting);
+          failures = 0;
+          // Some devices end a silence at once; this keeps the microphone from being restarted without a break
+          if (Date.now() - since < 1000) await pause(300);
+        } else if (outcome.problem === 'failed' && (failures += 1) < MAX_FAILURES) {
+          await pause(600);
         } else {
+          failures = 0;
           voiceWorks = false;
           setTyping(true);
           await say(outcome.problem === 'blocked' ? PHRASES.blocked : PHRASES.failed);
         }
+      }
+    };
+
+    // The next sentence that is meant for the System. "Wait" holds everything until the customer says "continue", taps the
+    // symbol, or gives an answer by hand
+    const hear = async (): Promise<string> => {
+      for (;;) {
+        const { text } = await nextSentence(false);
+        const { products, categories } = latest.current;
+        if (!asksToWait(text, products, categories)) return text;
+        const question = lastSaid;
+        await say(PHRASES.waiting);
+        let next: string | null = null;
+        let reopened = false;
+        while (next === null) {
+          const said = await nextSentence(true);
+          reopened = said.reopened ?? false;
+          next = continuesWith(said.text, products, categories) ?? (said.byHand ? said.text : null);
+        }
+        if (next) return next;
+        // Opened by a tap: it listens at once instead of repeating itself aloud
+        if (!reopened) await say(question);
+        else if (lastSaid === PHRASES.waiting) setReply(lastSaid = question);
       }
     };
 
@@ -186,6 +273,16 @@ export function VoiceSystem(props: VoiceSystemProps) {
           const { type } = understand(answer, [], []);
           if (type === 'stop') await end();
           if (type === 'no') return [];
+          // Leaves this product out; the conversation takes "checkout" as its next sentence
+          if (type === 'checkout') {
+            queuedRef.current = 'checkout';
+            return [];
+          }
+          if (type === 'back') {
+            setOptions([]);
+            await say(PHRASES.nextProduct);
+            return [];
+          }
         }
       } finally {
         setOptions([]);
@@ -199,6 +296,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         return false;
       }
       setStep(2);
+      latest.current.onSmallChange(false);
       if (!latest.current.isAuthenticated) await say(PHRASES.signIn);
       // Shown but not spoken: the steps take only a moment
       setReply(PHRASES.address);
@@ -272,7 +370,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
           setStep(1);
           // Stays for more products unless the customer said to check out in the same sentence
           if (command.type === 'add' || command.items.length === 0) {
-            await say(PHRASES.added(...cartSummary()));
+            await say(PHRASES.added(...cartSummary(), saved()));
             offer = 'more';
             return false;
           }
@@ -293,7 +391,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
           lastProduct = product;
           setStep(0);
           actions.showProduct(product);
-          await say(PHRASES.showing(product.name, rupees(sellingPrice(product))));
+          await say(PHRASES.showing(product.name, rupees(sellingPrice(product)), product.discount ?? 0));
           offer = 'product';
           return false;
         }
@@ -312,7 +410,13 @@ export function VoiceSystem(props: VoiceSystemProps) {
           let wanted = quantity;
           if (wanted === null) {
             await say(PHRASES.howMany);
-            wanted = quantityIn(await hear());
+            const answer = await hear();
+            wanted = quantityIn(answer);
+            // "Check out" or "go back" instead of a number
+            if (wanted === null && understand(answer, [], []).type !== 'unknown') {
+              offer = previousOffer;
+              return carryOut(answer);
+            }
           }
           if (wanted === null) {
             await say(PHRASES.again);
@@ -339,6 +443,11 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'home':
           actions.goTo(command.type);
           await say(PHRASES.opened);
+          return false;
+        case 'back':
+          await say(actions.goBack() ? PHRASES.back : PHRASES.noBack);
+          // The product that was on offer is no longer on the screen
+          if (previousOffer !== 'product') offer = previousOffer;
           return false;
         case 'coupon':
           if (latest.current.coupon.eligible === false) await say(PHRASES.noCoupon);
@@ -373,7 +482,12 @@ export function VoiceSystem(props: VoiceSystemProps) {
       chime('open');
       await pause(450);
       await say(PHRASES.greeting);
-      while (!(await carryOut(await hear()))) { /* until the work is done */ }
+      for (;;) {
+        const text = await hear();
+        busy = true;
+        if (await carryOut(text)) return;
+        busy = false;
+      }
     };
     converse()
       .catch((error) => { if (!(error instanceof ConversationOver)) console.error('Voice assistant failed:', error); })
@@ -406,18 +520,39 @@ export function VoiceSystem(props: VoiceSystemProps) {
     answer(text);
   };
 
-  if (props.hidden) return null;
+  if (props.hidden || props.small) return null;
 
-  const { cart } = props;
-  const heading = options.length > 0 ? 'SELECT' : step === 3 ? 'QUEST COMPLETE' : step >= 0 ? 'QUEST INFO' : 'NOTIFICATION';
+  const { cart, productOnScreen, actions } = props;
+  const changeByHand = (product: Product, change: number) => {
+    const quantity = cart.find((item) => item.id === product.id)?.quantity ?? 0;
+    if (quantity === 0) actions.addProduct(product, change);
+    else actions.setQuantity(product, quantity + change);
+    setStep((current) => Math.max(current, 1));
+  };
+  const productRow = (product: Product) => (
+    <ProductRow key={product.id} product={product} quantity={cart.find((item) => item.id === product.id)?.quantity ?? 0} onChange={(change) => changeByHand(product, change)} />
+  );
+  // Typing a name in the command field also finds products; a whole command such as "2 cement, 1 drip kit" finds none
+  const found = typed.trim().length > 1 ? searchProducts(typed, props.products, props.categories) : [];
+  const choosing = options.length > 0;
+  const showFound = !choosing && found.length > 0;
+  const showCart = !choosing && !showFound && step < 2;
+  // The window covers the product page's own picture and price, so a product being shown has them here until it is
+  // in the cart
+  const shownProduct = step === 0 && productOnScreen && !cart.some((item) => item.id === productOnScreen.id) ? productOnScreen : null;
+  // Longer lists scroll, so the app stays visible below the window
+  const listHeight = Math.max(120, Math.round(screenHeight * 0.32));
 
   return (
-    <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={styles.layer}>
+    <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={[styles.layer, { paddingTop: insets.top }]}>
       <SystemFrame>
         <View style={styles.titleRow}>
+          <Pressable onPress={props.onBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Shrink Assistant" style={[styles.close, styles.back]}>
+            <Ionicons name="chevron-back" size={20} color={ICE} />
+          </Pressable>
           <View style={styles.alertIcon}><Text style={styles.alertMark}>!</Text></View>
-          <View style={styles.titleBox}><Text style={styles.title}>{heading}</Text></View>
-          <Pressable onPress={props.onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close voice shopping" style={styles.close}>
+          <View style={styles.titleBox}><Text style={styles.title}>ASSISTANT</Text></View>
+          <Pressable onPress={props.onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close Assistant" style={[styles.close, { right: -4 }]}>
             <Ionicons name="close" size={20} color={ICE} />
           </Pressable>
         </View>
@@ -431,49 +566,25 @@ export function VoiceSystem(props: VoiceSystemProps) {
             {heard ? <Text numberOfLines={3} style={styles.heard}>“{heard}”</Text> : null}
             <View style={styles.statusRow}>
               <Text style={styles.status}>{STATUS_TEXT[status]}</Text>
-              {status === 'listening' && <VoiceLevel level={level} />}
+              {(status === 'listening' || status === 'waiting') && <VoiceLevel level={level} />}
             </View>
           </View>
         </View>
 
-        {options.length > 0 ? options.map((product, index) => (
-          <Pressable
-            key={product.id}
-            onPress={() => answer(String(index + 1))}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.option, pressed && { opacity: 0.6 }]}
-          >
-            <Text style={styles.optionNumber}>{index + 1}</Text>
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={styles.rowName}>{product.name}</Text>
-              <Text numberOfLines={1} style={styles.optionUnit}>{product.unit}</Text>
-            </View>
-            <Text style={styles.rowPrice}>{rupees(sellingPrice(product))}</Text>
-          </Pressable>
-        )) : cart.length > 0 && step < 2 && (
-          <View style={styles.quest}>
-            {/* Newest first, so what was just said is always in view */}
-            <ScrollView style={styles.questList} showsVerticalScrollIndicator={false}>
-              {[...cart].reverse().map((item) => (
-                <View key={item.id} style={styles.questRow}>
-                  <Ionicons name="checkbox-outline" size={15} color={CYAN} />
-                  <Text numberOfLines={1} style={[styles.rowName, { flex: 1 }]}>{item.name}</Text>
-                  <Text style={styles.questCount}>[{item.quantity}]</Text>
-                  <Text style={[styles.rowPrice, styles.questPrice]}>{rupees(item.quantity * sellingPrice(item))}</Text>
-                </View>
-              ))}
-            </ScrollView>
-            <View style={styles.questTotal}>
-              <Text style={styles.questTotalText}>{countOf(cart)} {countOf(cart) === 1 ? 'ITEM' : 'ITEMS'}</Text>
-              <Text style={styles.questTotalText}>{rupees(totalOf(cart))}</Text>
-            </View>
-            <View style={styles.questFooter}>
-              <Text style={styles.questHint}>Name another product, or say “that’s all”</Text>
-              <Pressable onPress={() => answer('checkout')} accessibilityRole="button" style={({ pressed }) => [styles.checkout, pressed && { opacity: 0.6 }]}>
-                <Text style={styles.checkoutText}>CHECKOUT</Text>
+        {choosing && (
+          <ScrollList maxHeight={listHeight}>
+            {options.map((product, index) => (
+              <Pressable
+                key={product.id}
+                onPress={() => answer(String(index + 1))}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.option, pressed && { opacity: 0.6 }]}
+              >
+                <Text style={styles.optionNumber}>{index + 1}</Text>
+                <ProductDetails product={product} quantity={0} />
               </Pressable>
-            </View>
-          </View>
+            ))}
+          </ScrollList>
         )}
 
         {typing && (
@@ -495,6 +606,43 @@ export function VoiceSystem(props: VoiceSystemProps) {
           </View>
         )}
 
+        {showFound && <ScrollList maxHeight={listHeight}>{found.map(productRow)}</ScrollList>}
+
+        {showCart && (shownProduct || cart.length > 0) && (
+          <ScrollList maxHeight={listHeight}>
+            {shownProduct && productRow(shownProduct)}
+            {/* Newest first, so what was just said is always in view */}
+            {[...cart].reverse().map(productRow)}
+          </ScrollList>
+        )}
+
+        {!choosing && step < 2 && (
+          <>
+            {cart.length > 0 && (
+              <View style={styles.questTotal}>
+                <Text style={styles.questTotalText}>{countOf(cart)} {countOf(cart) === 1 ? 'ITEM' : 'ITEMS'}</Text>
+                {savedOn(cart) > 0 && <Text style={styles.saved}>You save {rupees(savedOn(cart))}</Text>}
+                <Text style={styles.questTotalText}>{rupees(totalOf(cart))}</Text>
+              </View>
+            )}
+            <View style={styles.questFooter}>
+              <Pressable
+                onPress={() => { actions.goTo('categories'); props.onSmallChange(true); }}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.checkout, styles.byHand, pressed && { opacity: 0.6 }]}
+              >
+                <Ionicons name="add" size={18} color={ICE} />
+                <Text style={[styles.checkoutText, { color: ICE }]}>ADD BY HAND</Text>
+              </Pressable>
+              {cart.length > 0 && (
+                <Pressable onPress={() => { setTyped(''); answer('checkout'); }} accessibilityRole="button" style={({ pressed }) => [styles.checkout, pressed && { opacity: 0.6 }]}>
+                  <Text style={styles.checkoutText}>CHECKOUT</Text>
+                </Pressable>
+              )}
+            </View>
+          </>
+        )}
+
         <View style={styles.steps}>
           {STEPS.map((name, index) => (
             <View key={name} style={styles.step}>
@@ -505,6 +653,74 @@ export function VoiceSystem(props: VoiceSystemProps) {
         </View>
       </SystemFrame>
     </KeyboardAvoidingView>
+  );
+}
+
+// A list that scrolls once it is taller than `maxHeight`, and says so, since a phone hides its scroll bar
+function ScrollList({ maxHeight, children }: { maxHeight: number; children: ReactNode }) {
+  const [visible, setVisible] = useState(0);
+  const [full, setFull] = useState(0);
+  return (
+    <View style={styles.list}>
+      <ScrollView
+        style={{ flexGrow: 0, flexShrink: 1, maxHeight }}
+        keyboardShouldPersistTaps="handled"
+        persistentScrollbar
+        indicatorStyle="white"
+        onLayout={(event) => setVisible(event.nativeEvent.layout.height)}
+        onContentSizeChange={(_, height) => setFull(height)}
+      >
+        {children}
+      </ScrollView>
+      {visible > 0 && full > visible + 4 && (
+        <View style={styles.scrollHint}>
+          <Ionicons name="swap-vertical" size={13} color={CYAN} />
+          <Text style={styles.status}>Scroll to see all</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+// Picture, name, price and discount: what a customer should know before buying
+function ProductDetails({ product, quantity }: { product: Product; quantity: number }) {
+  const price = sellingPrice(product);
+  const discount = product.discount ?? 0;
+  return (
+    <>
+      {product.imageUrl ? (
+        <Image source={{ uri: product.imageUrl }} style={styles.picture} resizeMode="contain" />
+      ) : (
+        <View style={[styles.picture, { backgroundColor: product.color }]}><Text style={styles.emoji}>{product.emoji}</Text></View>
+      )}
+      <View style={styles.details}>
+        <Text numberOfLines={2} style={styles.rowName}>{product.name}</Text>
+        <Text numberOfLines={1} style={styles.optionUnit}>{product.unit}</Text>
+        <View style={styles.prices}>
+          <Text style={styles.rowPrice}>{rupees(price)}</Text>
+          {discount > 0 && <Text style={styles.oldPrice}>{rupees(product.price)}</Text>}
+          {discount > 0 && <Text style={styles.discount}>{discount}% OFF</Text>}
+        </View>
+        {quantity > 1 && <Text style={styles.optionUnit}>{quantity} for {rupees(quantity * price)}</Text>}
+      </View>
+    </>
+  );
+}
+
+// A product with buttons to add it or change how many by hand
+function ProductRow({ product, quantity, onChange }: { product: Product; quantity: number; onChange: (change: number) => void }) {
+  const button = (change: number, icon: 'add' | 'remove', label: string) => (
+    <Pressable onPress={() => onChange(change)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${label} ${product.name}`} style={({ pressed }) => [styles.stepButton, pressed && { opacity: 0.6 }]}>
+      <Ionicons name={icon} size={18} color={ICE} />
+    </Pressable>
+  );
+  return (
+    <View style={styles.questRow}>
+      <ProductDetails product={product} quantity={quantity} />
+      {quantity > 0 && button(-1, 'remove', 'One less')}
+      {quantity > 0 && <Text style={styles.questCount}>{quantity}</Text>}
+      {button(1, 'add', quantity > 0 ? 'One more' : 'Add')}
+    </View>
   );
 }
 
@@ -561,7 +777,7 @@ function Orb({ status }: { status: Status }) {
 
   useEffect(() => {
     pulse.setValue(0);
-    if (status === 'paused') return;
+    if (status === 'paused' || status === 'waiting') return;
     const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: status === 'listening' ? 1300 : 650, easing: Easing.inOut(Easing.quad), useNativeDriver }));
     loop.start();
     return () => loop.stop();
@@ -578,11 +794,11 @@ function Orb({ status }: { status: Status }) {
         />
       )}
       <Animated.View
-        style={[styles.orb, status === 'paused' && styles.orbPaused, {
+        style={[styles.orb, (status === 'paused' || status === 'waiting') && styles.orbPaused, {
           transform: [{ scale: status === 'speaking' ? pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.07, 1] }) : 1 }],
         }]}
       >
-        <JagannathEmblem size={15} eyeColor={ICE} />
+        <AssistantSymbol size={30} color={ICE} sparkle="#FFD60A" />
       </Animated.View>
     </View>
   );
@@ -595,8 +811,8 @@ const GLASS = Platform.OS === 'web'
 const GLOW = { textShadowColor: 'rgba(95, 208, 255, 0.85)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 };
 
 const styles = StyleSheet.create({
-  layer: { bottom: 0, justifyContent: 'flex-end', left: 0, position: 'absolute', right: 0, top: 0, zIndex: 50 },
-  window: { ...GLASS, borderColor: CYAN, borderWidth: 1, boxShadow: '0px 0px 22px rgba(64, 180, 255, 0.55), inset 0px 0px 30px rgba(64, 170, 255, 0.25)', margin: 14, padding: 16 },
+  layer: { bottom: 0, justifyContent: 'flex-start', left: 0, position: 'absolute', right: 0, top: 0, zIndex: 50 },
+  window: { ...GLASS, borderColor: CYAN, borderWidth: 1, boxShadow: '0px 0px 22px rgba(64, 180, 255, 0.55), inset 0px 0px 30px rgba(64, 170, 255, 0.25)', flexShrink: 1, margin: 14, padding: 16 },
   innerBorder: { borderColor: CYAN_SOFT, borderWidth: 1, bottom: 4, left: 4, position: 'absolute', right: 4, top: 4 },
   // The bright bars along the top and bottom, a little wider than the window
   edge: { backgroundImage: `linear-gradient(to right, transparent, ${CYAN} 15%, #FFFFFF 50%, ${CYAN} 85%, transparent)`, boxShadow: `0px 0px 10px ${CYAN}`, height: 3, left: -8, position: 'absolute', right: -8 },
@@ -607,7 +823,8 @@ const styles = StyleSheet.create({
   alertMark: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '800', lineHeight: 18 },
   titleBox: { borderColor: CYAN_SOFT, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 4 },
   title: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '700', letterSpacing: 2.5 },
-  close: { alignItems: 'center', height: 28, justifyContent: 'center', position: 'absolute', right: -4, width: 28 },
+  close: { alignItems: 'center', height: 28, justifyContent: 'center', position: 'absolute', width: 28 },
+  back: { left: -4 },
   talkRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 8 },
   words: { flex: 1, gap: 4, justifyContent: 'center', minHeight: 70 },
   reply: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 15, fontWeight: '600', lineHeight: 21 },
@@ -625,16 +842,23 @@ const styles = StyleSheet.create({
   optionUnit: { color: '#B9D9EE', fontFamily: FONT_FAMILY, fontSize: 12 },
   rowName: { color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '600' },
   rowPrice: { color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '700' },
-  quest: { borderColor: CYAN_SOFT, borderTopWidth: 1, marginTop: 8, paddingTop: 6 },
-  questList: { maxHeight: 130 },
-  questRow: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 26 },
-  questCount: { color: CYAN, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '700' },
-  questPrice: { minWidth: 62, textAlign: 'right' },
+  list: { borderColor: CYAN_SOFT, borderTopWidth: 1, flexShrink: 1, marginTop: 8 },
+  scrollHint: { alignItems: 'center', flexDirection: 'row', gap: 4, justifyContent: 'center', paddingTop: 4 },
+  picture: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 4, height: 52, justifyContent: 'center', width: 52 },
+  emoji: { fontSize: 26 },
+  details: { flex: 1, minWidth: 0 },
+  prices: { alignItems: 'center', columnGap: 6, flexDirection: 'row', flexWrap: 'wrap' },
+  oldPrice: { color: '#B9D9EE', fontFamily: FONT_FAMILY, fontSize: 12, textDecorationLine: 'line-through' },
+  discount: { backgroundColor: '#FFD60A', borderRadius: 3, color: DEEP, fontFamily: FONT_FAMILY, fontSize: 11, fontWeight: '800', overflow: 'hidden', paddingHorizontal: 5, paddingVertical: 1 },
+  saved: { color: '#FFD60A', fontFamily: FONT_FAMILY, fontSize: 13, fontWeight: '700' },
+  questRow: { alignItems: 'center', borderBottomWidth: 1, borderColor: 'rgba(95, 208, 255, 0.18)', flexDirection: 'row', gap: 8, paddingRight: 6, paddingVertical: 6 },
+  questCount: { color: ICE, fontFamily: FONT_FAMILY, fontSize: 15, fontWeight: '800', minWidth: 20, textAlign: 'center' },
+  stepButton: { alignItems: 'center', backgroundColor: 'rgba(64, 160, 255, 0.25)', borderColor: CYAN_SOFT, borderWidth: 1, height: 36, justifyContent: 'center', width: 34 },
   questTotal: { borderColor: CYAN_SOFT, borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, paddingTop: 6 },
   questTotalText: { ...GLOW, color: ICE, fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: '800', letterSpacing: 0.5 },
   questFooter: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 8 },
-  questHint: { color: '#B9D9EE', flex: 1, fontFamily: FONT_FAMILY, fontSize: 12, lineHeight: 16 },
-  checkout: { alignItems: 'center', backgroundColor: CYAN, height: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  checkout: { alignItems: 'center', backgroundColor: CYAN, flex: 1, flexDirection: 'row', gap: 4, height: 44, justifyContent: 'center' },
+  byHand: { backgroundColor: 'rgba(64, 160, 255, 0.16)', borderColor: CYAN, borderWidth: 1 },
   checkoutText: { color: DEEP, fontFamily: FONT_FAMILY, fontSize: 13, fontWeight: '800', letterSpacing: 1 },
   typeRow: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 10 },
   input: { backgroundColor: 'rgba(64, 160, 255, 0.14)', borderColor: CYAN_SOFT, borderWidth: 1, color: ICE, flex: 1, fontFamily: FONT_FAMILY, fontSize: 15, height: 44, minWidth: 0, paddingHorizontal: 12 },
