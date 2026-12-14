@@ -38,6 +38,5 @@ export function AuthGate() {
 
 const styles = StyleSheet.create({
   page: { backgroundColor: '#FFFFFF', flex: 1 },
-  // White on white needs an edge, unlike in the shop's yellow header
-  language: { alignSelf: 'flex-end', borderColor: '#E7E9EE', borderRadius: 11, borderWidth: 1, marginRight: 16, marginTop: 12 },
+  language: { alignSelf: 'flex-end', marginRight: 16, marginTop: 12 },
 });

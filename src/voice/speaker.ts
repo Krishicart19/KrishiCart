@@ -2,15 +2,21 @@ import { createAudioPlayer } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import * as Speech from 'expo-speech';
 
-// English voices that sound calm and even, like a system announcement, where a device has them by name
-const SYSTEM_VOICES = [/google uk english female/i, /hazel|sonia|libby/i, /samantha|zira|heera|neerja/i, /female/i];
+// Women's voices with an Indian accent, by the names browsers and iPhones give them, best first
+const INDIAN_VOICES = [/neerja/i, /heera/i, /veena|sangeeta|isha/i];
+// Calm English voices for a device without any Indian one
+const OTHER_VOICES = [/google uk english female/i, /hazel|sonia|libby/i, /samantha|zira/i, /female/i];
 let systemVoice: Promise<string | undefined> | null = null;
 
 function findVoice(): Promise<string | undefined> {
   systemVoice ??= Speech.getAvailableVoicesAsync()
     .then((voices) => {
       const english = voices.filter((voice) => voice.language.toLowerCase().startsWith('en'));
-      return SYSTEM_VOICES.map((name) => english.find((voice) => name.test(voice.name))).find(Boolean)?.identifier;
+      // Some Android phones write en_IN
+      const indian = english.filter((voice) => /^en[-_]in/i.test(voice.language));
+      const pick = (names: RegExp[], from: typeof voices) => names.map((name) => from.find((voice) => name.test(voice.name))).find(Boolean)?.identifier;
+      // Indian voices under other names, as on Android: naming none lets the device use its own choice for Indian English
+      return indian.length > 0 ? pick(INDIAN_VOICES, indian) : pick(OTHER_VOICES, english);
     })
     .catch(() => undefined);
   return systemVoice;

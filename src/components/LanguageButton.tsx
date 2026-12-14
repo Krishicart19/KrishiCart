@@ -20,6 +20,7 @@ export function LanguageButton() {
 }
 
 const styles = StyleSheet.create({
-  button: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 10, height: 30, justifyContent: 'center', marginLeft: 'auto', width: 48 },
+  // The logo box's soft yellow, so it blends into the yellow header
+  button: { alignItems: 'center', backgroundColor: '#FFE066', borderRadius: 10, height: 30, justifyContent: 'center', marginLeft: 'auto', width: 48 },
   text: { color: '#173B2B', fontSize: 13, fontWeight: '700', lineHeight: 18 },
 });

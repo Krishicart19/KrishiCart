@@ -4,29 +4,17 @@ import { StatusBar } from 'expo-status-bar';
 import { FONT_FAMILY } from './Typography';
 import { useLanguage } from '../i18n/LanguageContext';
 
-// One family of colours from night to sunrise, each blending into the next: deep green, lime, gold, cream
-const NIGHT = '#05170E';
-const LIME = '#A8D84A';
+// A yellow morning: amber before sunrise, the shop's own yellow after it, with the brand greens on top
+const AMBER = '#FFB000';
 const GOLD = '#FFD60A';
-const CREAM = '#FFFBE6';
+const MARIGOLD = '#FF8A00';
+const LEAF = '#1B7F3A';
+const FOREST = '#0B4522';
 
-// White warms into cream through "Krishi", and yellow deepens into gold through "Cart"
-const LETTERS = [
-  { letter: 'K', color: '#FFFFFF' },
-  { letter: 'r', color: '#FFFEF6' },
-  { letter: 'i', color: '#FFFCEA' },
-  { letter: 's', color: '#FFFADC' },
-  { letter: 'h', color: '#FFF7CB' },
-  { letter: 'i', color: '#FFF3B5' },
-  { letter: 'C', color: '#FFE34D' },
-  { letter: 'a', color: '#FFDB2B' },
-  { letter: 'r', color: '#FFD20F' },
-  { letter: 't', color: '#FFC800' },
-];
+// "Krishi" in the darkest green, "Cart" in the lighter brand green
+const LETTERS = [...'KrishiCart'].map((letter, index) => ({ letter, color: index < 6 ? FOREST : LEAF }));
 // The app frame is never wider than this, also on wide web screens
 const MAX_WIDTH = 480;
-// Leaning angle of the cut the screen finally splits along
-const CUT_ANGLE = '-14deg';
 
 // Everything runs on one clock; these are moments on it, in milliseconds
 const SLASH_1 = 250;
@@ -36,39 +24,37 @@ const LETTER_GAP = 50;
 const LETTER_MS = 280;
 const IMPACT = LETTERS_START + LETTER_GAP * (LETTERS.length - 1) + LETTER_MS;
 const SHINE = IMPACT + 420;
-const SPLIT = 2950;
-const END = 3500;
+const LEAVE = 2950;
+const END = 3350;
 
-// Sunbeams behind the name: direction in degrees and width. Each is three strips inside one another, so its sides look soft
-const BEAMS = Array.from({ length: 14 }, (_, index) => index).flatMap((index) =>
-  (index % 2 === 0 ? [44, 30, 16] : [24, 15, 7]).map((width) => ({ angle: (index * 360) / 14, width })));
+// Rays of the sunburst: as many as fit with gaps of the same width between them
+const RAYS = 12;
+const RAY_ANGLES = Array.from({ length: RAYS }, (_, index) => (index * 360) / RAYS);
 
-// Sparks thrown out when the last letter lands: direction in degrees, reach as a share of the width
-const SPARKS = Array.from({ length: 18 }, (_, index) => ({
-  angle: (index * 360) / 18 + (index % 3) * 6,
-  reach: [0.62, 0.42, 0.54][index % 3],
-  size: [5, 4, 3][index % 3],
-  color: [GOLD, LIME, CREAM][index % 3],
+// Marigold petals and leaves thrown out when the last letter lands: direction in degrees, reach as a share of the width
+const BURST = Array.from({ length: 24 }, (_, index) => ({
+  angle: index * 15 + (index % 3) * 5,
+  reach: [0.72, 0.46, 0.6, 0.38][index % 4],
+  size: [18, 12, 15][index % 3],
+  color: [MARIGOLD, LEAF, '#FFFFFF', MARIGOLD, '#58A83A'][index % 5],
 }));
 
-// Fireflies drifting up through the whole entry: x and size, start and travel time in ms, sideways drift
-const FIREFLIES = [
-  { x: 0.07, size: 4, start: 0, ms: 2300, drift: 18 },
-  { x: 0.17, size: 3, start: 500, ms: 2200, drift: -14 },
-  { x: 0.26, size: 5, start: 900, ms: 2000, drift: 12 },
-  { x: 0.36, size: 3, start: 200, ms: 2500, drift: -18 },
-  { x: 0.45, size: 4, start: 1100, ms: 1800, drift: 16 },
-  { x: 0.55, size: 3, start: 350, ms: 2300, drift: -12 },
-  { x: 0.64, size: 5, start: 750, ms: 2100, drift: 18 },
-  { x: 0.74, size: 3, start: 50, ms: 2400, drift: -16 },
-  { x: 0.83, size: 4, start: 1000, ms: 1900, drift: 14 },
-  { x: 0.93, size: 3, start: 600, ms: 2200, drift: -18 },
+// Petals and leaves floating down through the whole entry: x and size, start and travel time in ms, sideways drift
+const FALLING = [
+  { x: 0.05, size: 16, start: 0, ms: 2700, drift: 20, color: MARIGOLD },
+  { x: 0.2, size: 11, start: 450, ms: 2500, drift: -16, color: LEAF },
+  { x: 0.33, size: 14, start: 900, ms: 2300, drift: 14, color: '#FFFFFF' },
+  { x: 0.47, size: 10, start: 150, ms: 2600, drift: -20, color: MARIGOLD },
+  { x: 0.6, size: 13, start: 700, ms: 2400, drift: 18, color: LEAF },
+  { x: 0.74, size: 15, start: 300, ms: 2600, drift: -14, color: '#FFFFFF' },
+  { x: 0.86, size: 11, start: 1000, ms: 2200, drift: 16, color: MARIGOLD },
+  { x: 0.94, size: 16, start: 50, ms: 2700, drift: -20, color: LEAF },
 ];
 
-// KrishiCart entry shown each time the app opens, covering the app while it loads underneath: fireflies rise in a
-// deep green night, two slashes of light cross, the letters of the name slam down one by one, and the last one sets
-// off sparks and a sunrise behind them. A shine runs over the name, then the screen is cut in two along a golden
-// edge and slides apart to show the app.
+// KrishiCart entry shown each time the app opens, covering the app while it loads underneath: petals float through an
+// amber dawn, two slashes of light cross, the letters of the name slam down one by one, and the last one makes the sun
+// burst out bright yellow behind them and throws up petals and leaves. A shine runs over the name, then everything
+// rushes forward and fades into the app.
 export function SplashIntro({ onDone }: { onDone: () => void }) {
   const { t } = useLanguage();
   const window = useWindowDimensions();
@@ -96,19 +82,13 @@ export function SplashIntro({ onDone }: { onDone: () => void }) {
   // Big enough to still cover the corners once tilted
   const half = Math.ceil(Math.hypot(width, height) / 2) + 40;
   const sheetWidth = half * 2;
-  const partEasing = Easing.in(Easing.cubic);
-  const contentOpacity = keys([SPLIT - 60, SPLIT + 130], [1, 0]);
-  // The sunrise: a hint of light at first, full once the name has landed
-  const dawn = keys([0, 700, IMPACT - 40, IMPACT + 350], [0, 0.2, 0.3, 1]);
-  const sunSize = width * 1.9;
-  const beamLength = width * 0.95;
+  const rayHalfWidth = half * Math.tan(Math.PI / RAYS / 2);
+  const glowSize = width * 1.7;
 
-  const slash = (start: number, angle: string, color: string, glow: string) => (
+  const slash = (start: number, angle: string) => (
     <View style={[styles.centre, { transform: [{ rotate: angle }] }]}>
       <Animated.View
         style={[styles.slash, {
-          backgroundImage: `linear-gradient(to right, transparent, ${glow} 30%, ${color} 50%, ${glow} 70%, transparent)`,
-          boxShadow: `0px 0px 26px 2px ${glow}66`,
           opacity: keys([start, start + 30, start + 200, start + 440], [0, 1, 1, 0]),
           width: sheetWidth,
           transform: [
@@ -120,234 +100,252 @@ export function SplashIntro({ onDone }: { onDone: () => void }) {
     </View>
   );
 
+  const ring = (start: number, color: string, size: number) => (
+    <Animated.View
+      style={[styles.ring, {
+        borderColor: color,
+        opacity: keys([start - 40, start, start + 560], [0, 0.9, 0]),
+        transform: [{ scale: move(start - 40, 600, 0.3, size, easeOut) }],
+      }]}
+    />
+  );
+
   return (
-    <View style={styles.screen}>
-      <StatusBar style="light" />
+    // Fades as one picture; without the offscreen part Android would fade each layer by itself and show them through one another
+    <Animated.View needsOffscreenAlphaCompositing style={[styles.screen, { opacity: keys([LEAVE, END], [1, 0]) }]}>
+      <StatusBar style="dark" />
 
-      {/* The night itself, in two halves that meet along the final cut. Dawn brightens the edges where they meet */}
-      <View style={[styles.centre, { transform: [{ rotate: CUT_ANGLE }] }]}>
-        {(['top', 'bottom'] as const).map((side) => {
-          const towardsCut = side === 'top' ? 'to bottom' : 'to top';
-          return (
-            <Animated.View
-              key={side}
-              style={[styles.half, side === 'top' && styles.halfTop, {
-                backgroundImage: `linear-gradient(${towardsCut}, ${NIGHT} 35%, #0A2E1C 100%)`,
-                height: half,
-                width: sheetWidth,
-                transform: [{ translateY: move(SPLIT, END - SPLIT, 0, side === 'top' ? -(half + 40) : half + 40, partEasing) }],
-              }]}
-            >
-              <Animated.View
-                style={[StyleSheet.absoluteFill, {
-                  backgroundImage: `linear-gradient(${towardsCut}, rgba(27, 127, 58, 0) 30%, rgba(27, 127, 58, 0.55) 100%)`,
-                  opacity: dawn,
-                }]}
-              />
-              {/* Gold along the cut, so the parting halves melt into the shop's yellow header */}
-              <Animated.View
-                style={[StyleSheet.absoluteFill, {
-                  backgroundImage: `linear-gradient(${towardsCut}, rgba(168, 216, 74, 0) 62%, rgba(168, 216, 74, 0.55) 86%, ${GOLD} 100%)`,
-                  opacity: keys([SPLIT - 80, SPLIT + 120], [0, 1]),
-                }]}
-              />
-            </Animated.View>
-          );
-        })}
-      </View>
-
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: contentOpacity }]}>
-        {/* The rising sun: a soft glow from gold through lime into the green, with slowly turning beams */}
-        <View style={styles.centre}>
-          <Animated.View
-            style={[styles.sun, {
-              borderRadius: sunSize / 2,
-              height: sunSize,
-              opacity: dawn,
-              width: sunSize,
-              transform: [{ scale: keys([0, IMPACT - 40, IMPACT + 110, IMPACT + 450, SPLIT], [0.5, 0.65, 1.12, 1, 1.06]) }],
-            }]}
-          />
-        </View>
-        <View style={styles.centre}>
-          <Animated.View
-            style={[styles.point, {
-              opacity: keys([IMPACT - 20, IMPACT + 300], [0, 1]),
-              transform: [{ rotate: keys([IMPACT - 20, END], ['-12deg', '16deg'] as string[]) }, { scale: move(IMPACT - 20, 600, 0.3, 1, easeOut) }],
-            }]}
-          >
-            {BEAMS.map((beam) => (
-              <View
-                key={`${beam.angle}-${beam.width}`}
-                style={[styles.sunbeam, { height: beamLength, left: -beam.width / 2, top: -beamLength, width: beam.width, transform: [{ rotate: `${beam.angle}deg` }] }]}
-              />
-            ))}
-          </Animated.View>
-        </View>
-
-        {FIREFLIES.map(({ x, size, start, ms, drift }, index) => (
-          <Animated.View
-            key={x}
-            style={[styles.firefly, {
-              backgroundColor: index % 2 === 0 ? GOLD : LIME,
-              borderRadius: size / 2,
-              boxShadow: `0px 0px 8px 2px ${index % 2 === 0 ? GOLD : LIME}55`,
-              height: size,
-              left: x * width,
-              opacity: keys([start, start + ms * 0.25, start + ms * 0.5, start + ms * 0.7, start + ms], [0, 0.9, 0.4, 0.8, 0]),
-              width: size,
-              transform: [
-                { translateY: keys([start, start + ms], [height * 0.98, height * 0.12]) },
-                { translateX: keys([start, start + ms * 0.33, start + ms * 0.66, start + ms], [0, drift, -drift, drift]) },
-              ],
-            }]}
-          />
-        ))}
-
-        {slash(SLASH_1, '-38deg', CREAM, LIME)}
-        {slash(SLASH_2, '32deg', '#FFFFFF', GOLD)}
-
-        {/* Shockwave and sparks from the last letter's landing */}
-        <View style={styles.centre}>
-          <Animated.View
-            style={[styles.shockwave, {
-              opacity: keys([IMPACT - 40, IMPACT, IMPACT + 520], [0, 0.8, 0]),
-              transform: [{ scaleX: move(IMPACT - 40, 560, 0.4, 3.4, easeOut) }, { scaleY: move(IMPACT - 40, 560, 0.2, 1.4, easeOut) }],
-            }]}
-          />
-          <View style={styles.point}>
-            {SPARKS.map(({ angle, reach, size, color }) => {
-              const radians = (angle * Math.PI) / 180;
-              return (
-                <Animated.View
-                  key={angle}
-                  style={[styles.spark, {
-                    backgroundColor: color,
-                    borderRadius: size / 2,
-                    height: size,
-                    opacity: keys([IMPACT - 30, IMPACT + 20, IMPACT + 420, IMPACT + 800], [0, 1, 0.8, 0]),
-                    width: size,
-                    transform: [
-                      { translateX: move(IMPACT - 30, 830, 0, Math.cos(radians) * reach * width, easeOut) },
-                      { translateY: move(IMPACT - 30, 830, 0, Math.sin(radians) * reach * width, easeOut) },
-                    ],
-                  }]}
-                />
-              );
-            })}
-          </View>
-        </View>
-
-        {/* The name and tagline shake with the last letter, and rush forward as the screen is cut */}
+      {/* Daylight: a yellow disc that shoots out from behind the name until it fills the screen */}
+      <View style={styles.centre}>
         <Animated.View
-          style={[styles.centre, {
-            transform: [
-              { translateX: keys([IMPACT - 40, IMPACT, IMPACT + 50, IMPACT + 100, IMPACT + 150, IMPACT + 210], [0, -8, 7, -4, 2, 0]) },
-              { translateY: keys([IMPACT - 40, IMPACT, IMPACT + 60, IMPACT + 120, IMPACT + 190], [0, 6, -4, 2, 0]) },
-              { scale: keys([IMPACT + 200, SPLIT - 60, SPLIT + 130], [1, 1.03, 1.25]) },
-            ],
-          }]}
-        >
-          <View accessible accessibilityLabel="KrishiCart" style={styles.nameRow}>
-            {LETTERS.map(({ letter, color }, index) => {
-              const start = LETTERS_START + index * LETTER_GAP;
-              const shine = SHINE + index * 45;
-              // Fits the ten letters on one line at every phone width
-              const size = { fontSize: width * 0.175, lineHeight: width * 0.26 };
-              return (
-                <Animated.View
-                  key={index}
-                  style={[styles.letterBox, {
-                    opacity: keys([start, start + 100], [0, 1]),
-                    transform: [
-                      { translateY: keys([shine, shine + 110, shine + 260], [0, -5, 0]) },
-                      { scale: keys([start, start + LETTER_MS * 0.6, start + LETTER_MS * 0.8, start + LETTER_MS], [3.4, 0.9, 1.07, 1]) },
-                    ],
-                  }]}
-                >
-                  <Animated.Text allowFontScaling={false} style={[styles.letter, size, { color }]}>{letter}</Animated.Text>
-                  {/* A white copy that lights up for a moment, so a shine runs along the name */}
-                  <Animated.Text
-                    allowFontScaling={false}
-                    style={[styles.letter, styles.letterShine, size, { opacity: keys([shine, shine + 110, shine + 300], [0, 1, 0]) }]}
-                  >
-                    {letter}
-                  </Animated.Text>
-                </Animated.View>
-              );
-            })}
-          </View>
-
-          <Animated.View style={[styles.horizon, { width: width * 0.88, transform: [{ scaleX: move(IMPACT, 420, 0, 1, easeOut) }] }]} />
-
-          <Animated.Text
-            style={[styles.tagline, {
-              maxWidth: width * 0.9,
-              opacity: keys([IMPACT + 220, IMPACT + 560], [0, 1]),
-              transform: [{ translateY: move(IMPACT + 220, 380, 14, 0, easeOut) }],
-            }]}
-          >
-            {t('Farm & building supplies, delivered')}
-          </Animated.Text>
-        </Animated.View>
-
-        {/* Soft flash where the slashes meet */}
-        <Animated.View style={[StyleSheet.absoluteFill, styles.flash, { opacity: keys([SLASH_2 + 160, SLASH_2 + 230, SLASH_2 + 500], [0, 0.22, 0]) }]} />
-      </Animated.View>
-
-      {/* The final cut: a blade of light along the line where the halves part */}
-      <View style={[styles.centre, { transform: [{ rotate: CUT_ANGLE }] }]}>
-        <Animated.View
-          style={[styles.slash, styles.finalCut, {
-            opacity: keys([SPLIT - 170, SPLIT - 140, SPLIT + 80, SPLIT + 260], [0, 1, 1, 0]),
+          style={[styles.daylight, {
+            borderRadius: half,
+            height: sheetWidth,
+            opacity: keys([IMPACT - 50, IMPACT - 20], [0, 1]),
             width: sheetWidth,
-            transform: [{ translateX: move(SPLIT - 170, 190, sheetWidth, 0, easeOut) }],
+            transform: [{ scale: move(IMPACT - 50, 480, 0.02, 1, easeOut) }],
           }]}
         />
       </View>
-    </View>
+
+      {/* The sunburst, turning all the time: faint before sunrise, then it jumps forward */}
+      <View style={styles.centre}>
+        <Animated.View
+          style={[styles.point, {
+            opacity: keys([0, 500, IMPACT - 40, IMPACT + 150], [0, 0.3, 0.35, 0.85]),
+            transform: [
+              { rotate: keys([0, IMPACT, IMPACT + 400, END], ['-20deg', '-8deg', '8deg', '24deg'] as string[]) },
+              { scale: keys([IMPACT - 40, IMPACT + 90, IMPACT + 400], [1, 1.18, 1.06]) },
+            ],
+          }]}
+        >
+          {RAY_ANGLES.map((angle) => (
+            <View
+              key={angle}
+              style={[styles.ray, {
+                borderLeftWidth: rayHalfWidth,
+                borderRightWidth: rayHalfWidth,
+                borderTopWidth: half,
+                height: half,
+                left: -rayHalfWidth,
+                top: -half,
+                width: rayHalfWidth * 2,
+                transform: [{ rotate: `${angle}deg` }],
+              }]}
+            />
+          ))}
+        </Animated.View>
+      </View>
+
+      {/* The sun's white heart, which also keeps the name easy to read */}
+      <View style={styles.centre}>
+        <Animated.View
+          style={[styles.glow, {
+            borderRadius: glowSize / 2,
+            height: glowSize,
+            opacity: keys([0, 700, IMPACT - 40, IMPACT + 200], [0, 0.45, 0.5, 1]),
+            width: glowSize,
+            transform: [{ scale: keys([0, IMPACT - 40, IMPACT + 110, IMPACT + 450, LEAVE], [0.4, 0.65, 1.2, 1, 1.08]) }],
+          }]}
+        />
+      </View>
+
+      {FALLING.map(({ x, size, start, ms, drift, color }) => (
+        <Animated.View
+          key={x}
+          style={[styles.petal, {
+            backgroundColor: color,
+            borderBottomRightRadius: size,
+            borderTopLeftRadius: size,
+            height: size,
+            left: x * width - size / 2,
+            opacity: keys([start, start + 150, start + ms * 0.8, start + ms], [0, 0.95, 0.95, 0]),
+            top: 0,
+            width: size,
+            transform: [
+              { translateY: keys([start, start + ms], [-size, height * 0.95]) },
+              { translateX: keys([start, start + ms * 0.33, start + ms * 0.66, start + ms], [0, drift, -drift, drift]) },
+              { rotate: keys([start, start + ms], ['0deg', drift > 0 ? '420deg' : '-420deg'] as string[]) },
+            ],
+          }]}
+        />
+      ))}
+
+      {slash(SLASH_1, '-38deg')}
+      {slash(SLASH_2, '32deg')}
+
+      {/* Rings, petals and leaves from the last letter's landing */}
+      <View style={styles.centre}>
+        {ring(IMPACT, '#FFFFFF', 4.2)}
+        {ring(IMPACT + 110, LEAF, 3.2)}
+        <View style={styles.point}>
+          {BURST.map(({ angle, reach, size, color }) => {
+            const radians = (angle * Math.PI) / 180;
+            const y = Math.sin(radians) * reach * width;
+            return (
+              <Animated.View
+                key={angle}
+                style={[styles.petal, {
+                  backgroundColor: color,
+                  borderBottomRightRadius: size,
+                  borderTopLeftRadius: size,
+                  height: size,
+                  left: -size / 2,
+                  opacity: keys([IMPACT - 30, IMPACT + 20, IMPACT + 900, IMPACT + 1300], [0, 1, 1, 0]),
+                  top: -size / 2,
+                  width: size,
+                  transform: [
+                    { translateX: move(IMPACT - 30, 900, 0, Math.cos(radians) * reach * width, easeOut) },
+                    { translateY: move(IMPACT - 30, 900, 0, y, easeOut) },
+                    // Once thrown, they sink back down
+                    { translateY: move(IMPACT + 400, 900, 0, 70, Easing.in(Easing.quad)) },
+                    { rotate: keys([IMPACT - 30, IMPACT + 1300], [`${angle}deg`, `${angle + (angle % 2 === 0 ? 400 : -400)}deg`] as string[]) },
+                  ],
+                }]}
+              />
+            );
+          })}
+        </View>
+      </View>
+
+      {/* The name and tagline shake with the last letter, and rush forward at the end, gone before the app shows through */}
+      <Animated.View
+        style={[styles.centre, {
+          opacity: keys([LEAVE - 100, LEAVE + 80], [1, 0]),
+          transform: [
+            { translateX: keys([IMPACT - 40, IMPACT, IMPACT + 50, IMPACT + 100, IMPACT + 150, IMPACT + 210], [0, -8, 7, -4, 2, 0]) },
+            { translateY: keys([IMPACT - 40, IMPACT, IMPACT + 60, IMPACT + 120, IMPACT + 190], [0, 6, -4, 2, 0]) },
+            { scale: keys([IMPACT + 200, LEAVE - 100, LEAVE + 80], [1, 1.03, 1.25]) },
+          ],
+        }]}
+      >
+        <View accessible accessibilityLabel="KrishiCart" style={styles.nameRow}>
+          {LETTERS.map(({ letter, color }, index) => {
+            const start = LETTERS_START + index * LETTER_GAP;
+            const shine = SHINE + index * 45;
+            // Fits the ten letters on one line at every phone width
+            const size = { fontSize: width * 0.175, lineHeight: width * 0.26 };
+            return (
+              <Animated.View
+                key={index}
+                style={[styles.letterBox, {
+                  opacity: keys([start, start + 100], [0, 1]),
+                  transform: [
+                    { translateY: keys([shine, shine + 110, shine + 260], [0, -10, 0]) },
+                    { scale: keys([start, start + LETTER_MS * 0.6, start + LETTER_MS * 0.8, start + LETTER_MS], [3.4, 0.9, 1.07, 1]) },
+                  ],
+                }]}
+              >
+                <Animated.Text allowFontScaling={false} style={[styles.letter, size, { color }]}>{letter}</Animated.Text>
+                {/* A golden copy that lights up for a moment, so a shine runs along the name */}
+                <Animated.Text
+                  allowFontScaling={false}
+                  style={[styles.letter, styles.letterShine, size, { opacity: keys([shine, shine + 110, shine + 300], [0, 1, 0]) }]}
+                >
+                  {letter}
+                </Animated.Text>
+              </Animated.View>
+            );
+          })}
+        </View>
+
+        <Animated.View
+          style={[styles.taglinePill, {
+            maxWidth: width * 0.92,
+            opacity: keys([IMPACT + 220, IMPACT + 320], [0, 1]),
+            transform: [{ scale: move(IMPACT + 220, 420, 0.4, 1, Easing.out(Easing.back(1.8))) }],
+          }]}
+        >
+          <Animated.Text style={styles.tagline}>{t('Farm & building supplies, delivered')}</Animated.Text>
+        </Animated.View>
+
+        <Animated.Text
+          style={[styles.place, {
+            maxWidth: width * 0.92,
+            opacity: keys([IMPACT + 420, IMPACT + 620], [0, 1]),
+            transform: [{ translateY: move(IMPACT + 420, 380, 16, 0, easeOut) }],
+          }]}
+        >
+          {t('Namma Hubli-Dharwad')}
+        </Animated.Text>
+      </Animated.View>
+
+      {/* Soft flash where the slashes meet */}
+      <Animated.View style={[StyleSheet.absoluteFill, styles.flash, { opacity: keys([SLASH_2 + 160, SLASH_2 + 230, SLASH_2 + 500], [0, 0.35, 0]) }]} />
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  // No background of its own: the two halves cover the app until they part
-  screen: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 100 },
-  centre: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   // The plain colour is only seen where gradients aren't supported
-  half: { backgroundColor: NIGHT, flexShrink: 0 },
-  // Overlaps the lower half by 1, so no hairline shows between them
-  halfTop: { marginBottom: -1 },
-  sun: {
-    backgroundImage: 'radial-gradient(circle at center, rgba(255, 214, 10, 0.34) 0%, rgba(168, 216, 74, 0.26) 22%, rgba(60, 165, 75, 0.2) 42%, rgba(27, 127, 58, 0) 70%)',
+  screen: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: AMBER,
+    backgroundImage: `linear-gradient(to bottom, ${AMBER} 10%, #FFC61A 50%, ${AMBER} 90%)`,
+    overflow: 'hidden',
+    zIndex: 100,
+  },
+  centre: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  daylight: { backgroundColor: GOLD, flexShrink: 0 },
+  glow: {
+    backgroundImage: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.95) 0%, rgba(255, 251, 220, 0.75) 26%, rgba(255, 240, 130, 0.35) 48%, rgba(255, 232, 74, 0) 70%)',
     flexShrink: 0,
   },
   // A spot without size, for placing things around the middle of the screen
   point: { height: 0, position: 'absolute', width: 0 },
-  // Clear at the centre, where all the beams would pile up behind the name
-  sunbeam: {
-    backgroundImage: 'linear-gradient(to top, rgba(255, 230, 110, 0) 8%, rgba(255, 230, 110, 0.08) 32%, rgba(168, 216, 74, 0.04) 62%, rgba(168, 216, 74, 0) 100%)',
+  // A long triangle with its tip in the middle of the screen, made of a border between two see-through ones
+  ray: {
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderStyle: 'solid',
+    borderTopColor: '#FFEE7A',
     position: 'absolute',
     transformOrigin: '50% 100%',
   },
-  firefly: { position: 'absolute', top: 0 },
-  spark: { position: 'absolute' },
-  slash: { borderRadius: 3, flexShrink: 0, height: 4 },
-  finalCut: { backgroundColor: CREAM, boxShadow: `0px 0px 26px 6px ${GOLD}` },
-  shockwave: { borderColor: LIME, borderRadius: 70, borderWidth: 1.5, height: 140, position: 'absolute', width: 140 },
+  // Two opposite corners rounded off make a petal or a leaf
+  petal: { position: 'absolute' },
+  slash: {
+    backgroundImage: 'linear-gradient(to right, transparent, #FFFFFF 30%, #FFFFFF 70%, transparent)',
+    borderRadius: 3,
+    boxShadow: '0px 0px 22px 3px rgba(255, 255, 255, 0.7)',
+    flexShrink: 0,
+    height: 5,
+  },
+  ring: { borderRadius: 70, borderWidth: 3, height: 140, position: 'absolute', width: 140 },
   nameRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center' },
   letterBox: { marginHorizontal: -14 },
-  // The padding leaves room for the glow, which Android clips at the edge of the text; letterBox takes the space back
+  // The padding leaves room for the shadow, which Android clips at the edge of the text; letterBox takes the space back
   letter: {
     fontFamily: FONT_FAMILY,
     fontWeight: '900',
     paddingHorizontal: 14,
-    textShadowColor: 'rgba(3, 40, 20, 0.75)',
-    textShadowOffset: { width: 0, height: 3 },
-    textShadowRadius: 10,
+    textShadowColor: 'rgba(150, 90, 0, 0.35)',
+    textShadowOffset: { width: 0, height: 4 },
+    textShadowRadius: 6,
   },
-  letterShine: { color: '#FFFFFF', left: 0, position: 'absolute', textShadowColor: GOLD, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 14, top: 0 },
-  // Fades out at both ends like light on the horizon
-  horizon: { backgroundImage: `linear-gradient(to right, transparent, ${LIME} 25%, ${CREAM} 50%, ${GOLD} 75%, transparent)`, height: 2, marginTop: 2 },
-  tagline: { color: CREAM, fontFamily: FONT_FAMILY, fontSize: 15, letterSpacing: 0.4, marginTop: 16, textAlign: 'center' },
-  flash: { backgroundColor: '#C9E265' },
+  letterShine: { color: '#FFB800', left: 0, position: 'absolute', top: 0 },
+  taglinePill: { backgroundColor: FOREST, borderRadius: 22, marginTop: 10, paddingHorizontal: 18, paddingVertical: 9 },
+  tagline: { color: GOLD, fontFamily: FONT_FAMILY, fontSize: 15, fontWeight: '700', letterSpacing: 0.3, textAlign: 'center' },
+  place: { color: FOREST, fontFamily: FONT_FAMILY, fontSize: 20, fontWeight: '800', letterSpacing: 0.3, marginTop: 12, textAlign: 'center' },
+  flash: { backgroundColor: '#FFFFFF' },
 });

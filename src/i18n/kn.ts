@@ -28,6 +28,7 @@ export const KANNADA: Record<string, string> = {
   'Loading KrishiCart': 'KrishiCart ತೆರೆಯುತ್ತಿದೆ',
   'Loading...': 'ಲೋಡ್ ಆಗುತ್ತಿದೆ...',
   'Farm & building supplies, delivered': 'ಕೃಷಿ ಮತ್ತು ಕಟ್ಟಡ ಸಾಮಗ್ರಿ, ಮನೆ ಬಾಗಿಲಿಗೆ',
+  'Namma Hubli-Dharwad': 'ನಮ್ಮ ಹುಬ್ಬಳ್ಳಿ-ಧಾರವಾಡ',
   'Connection Error': 'ಸಂಪರ್ಕ ದೋಷ',
   'Failed to load data': 'ಮಾಹಿತಿ ಲೋಡ್ ಆಗಲಿಲ್ಲ',
   'Make sure the backend server is running.': 'ಸರ್ವರ್ ಚಾಲನೆಯಲ್ಲಿದೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಿ.',

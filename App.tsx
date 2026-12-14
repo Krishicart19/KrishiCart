@@ -972,10 +972,9 @@ function BrandBar({ onOpenProfile }: { onOpenProfile: () => void; }) {
 
         <View style={{ flex: 1 }} />
 
-        <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
-          {/* Round head over pill-shaped shoulders, yellow with a black border */}
-          <View style={styles.profileIconHead} />
-          <View style={styles.profileIconBody} />
+        <Pressable onPress={onOpenProfile} accessibilityRole="button" accessibilityLabel="Profile" hitSlop={6} style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}>
+          {/* A plain outline person in the dark green of the header texts */}
+          <MaterialCommunityIcons name="account-outline" size={30} color="#173B2B" />
         </Pressable>
       </View>
 
@@ -2471,10 +2470,8 @@ const styles = StyleSheet.create({
   categoryEmoji: { fontSize: 40 },
   categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
   unit: { color: '#5F6F66', fontSize: 13, marginTop: 3 },
-  // 48 square, the tallest thing in the logo row; flat white
-  profileButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 14, height: 48, justifyContent: 'center', width: 48 },
-  profileIconHead: { backgroundColor: HEADER_YELLOW, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 14, width: 14 },
-  profileIconBody: { backgroundColor: HEADER_YELLOW, borderColor: '#000000', borderRadius: 7, borderTopLeftRadius: 9, borderTopRightRadius: 9, borderWidth: 2, height: 13, marginTop: 2, width: 26 },
+  // A circle in the logo box's soft yellow, sitting a little higher than the logo
+  profileButton: { alignItems: 'center', backgroundColor: LOGO_YELLOW, borderRadius: 19, height: 38, justifyContent: 'center', marginTop: -10, width: 38 },
   profileButtonPressed: { opacity: 0.5 },
   // Floats above the page
   addedBar: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 14, bottom: 16, boxShadow: '0px 8px 20px rgba(23, 59, 43, 0.35)', elevation: 10, flexDirection: 'row', gap: 10, left: 14, paddingHorizontal: 12, paddingVertical: 10, position: 'absolute', right: 14 },
