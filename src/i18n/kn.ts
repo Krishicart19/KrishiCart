@@ -237,6 +237,7 @@ export const KANNADA: Record<string, string> = {
   'No cancelled orders.': 'ರದ್ದಾದ ಆರ್ಡರ್‌ಗಳಿಲ್ಲ.',
   'Order #KC~': 'ಆರ್ಡರ್ #KC~',
   'This order was cancelled.': 'ಈ ಆರ್ಡರ್ ರದ್ದಾಗಿದೆ.',
+  '+~ more': '+~ ಇನ್ನಷ್ಟು',
   'Hide details': 'ವಿವರ ಮರೆಮಾಡಿ',
   'View details': 'ವಿವರ ನೋಡಿ',
   'Items': 'ವಸ್ತುಗಳು',

@@ -35,7 +35,7 @@ import { BlurTargetView } from 'expo-blur';
 import { HEADER_WAVE_HEIGHT, HeaderWave } from './src/components/HeaderWave';
 import { PromoTicker } from './src/components/PromoTicker';
 import { AssistantBubble } from './src/components/AssistantBubble';
-import { CheckoutOutcome, VoiceSystem } from './src/components/VoiceSystem';
+import { CheckoutOutcome, CheckoutStep, VoiceSystem } from './src/components/VoiceSystem';
 import { SplashIntro } from './src/components/SplashIntro';
 import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
 import { deliveryFeeFor } from './src/config/delivery';
@@ -110,6 +110,8 @@ function MainApp() {
   const voiceCheckoutDoneRef = useRef<((outcome: CheckoutOutcome) => void) | null>(null);
 
   // Checkout reached the payment step, needs something filled in, or was left (null)
+  const tellCheckoutStepRef = useRef<((step: CheckoutStep) => Promise<void>) | null>(null);
+  const tellCheckoutStep = useCallback((step: CheckoutStep) => tellCheckoutStepRef.current?.(step) ?? Promise.resolve(), []);
   const finishVoiceCheckout = useCallback((outcome: CheckoutOutcome) => {
     setVoiceCheckout(false);
     voiceCheckoutDoneRef.current?.(outcome);
@@ -122,12 +124,8 @@ function MainApp() {
     finishVoiceCheckout(null);
   }, [finishVoiceCheckout]);
 
-  // Back in the Assistant, or the phone's back button, only shrinks it. During its own checkout that would let checkout run on
-  // unseen, so there it ends instead
-  const shrinkVoice = useCallback(() => {
-    if (voiceCheckout) closeVoice();
-    else setVoiceSmall(true);
-  }, [voiceCheckout, closeVoice]);
+  // Back in the Assistant, or the phone's back button, only shrinks it
+  const shrinkVoice = useCallback(() => setVoiceSmall(true), []);
 
   // Every product page opened, however it was reached, goes to the front of "Recently viewed"
   const { markViewed } = useSavedProducts();
@@ -360,8 +358,8 @@ function MainApp() {
     setCart([]);
   }, []);
 
-  const isProductAvailable = useCallback(
-    (productId: string) => products.some((product) => product.id === productId),
+  const productById = useCallback(
+    (productId: string) => products.find((product) => product.id === productId),
     [products],
   );
 
@@ -464,6 +462,7 @@ function MainApp() {
   function goBackOneStep(): boolean {
     // If checkout is open, go back to cart
     if (checkoutOpen) {
+      finishVoiceCheckout(null);
       setCheckoutOpen(false);
       setCartScreenOpen(true);
       return true;
@@ -624,7 +623,7 @@ function MainApp() {
       )}
     </View>
   ) : activeTab === 'orders' ? (
-    <OrdersScreen onBack={() => { setActiveTab('home'); }} onReorder={reorder} isAvailable={isProductAvailable} />
+    <OrdersScreen onBack={() => { setActiveTab('home'); }} onReorder={reorder} productById={productById} />
   ) : (
     <ProfileScreen
       onBack={() => { setActiveTab('home'); }}
@@ -653,7 +652,8 @@ function MainApp() {
       changeTab(tab);
     },
     goBack: goBackOneStep,
-    startCheckout: () => new Promise<CheckoutOutcome>((resolve) => {
+    startCheckout: (tell: (step: CheckoutStep) => Promise<void>) => new Promise<CheckoutOutcome>((resolve) => {
+      tellCheckoutStepRef.current = tell;
       voiceCheckoutDoneRef.current = resolve;
       setVoiceCheckout(true);
       openCheckout();
@@ -708,7 +708,8 @@ function MainApp() {
               total={cartTotal}
               orderData={currentOrder}
               autopilot={voiceCheckout}
-              onAutopilotDone={finishVoiceCheckout}
+              onAutopilotStep={tellCheckoutStep}
+          onAutopilotDone={finishVoiceCheckout}
               onPayingChange={setPaying}
               onBack={() => { finishVoiceCheckout(null); setCheckoutOpen(false); setCartScreenOpen(true); }}
               onOrderComplete={handleOrderComplete}
@@ -1502,16 +1503,16 @@ const UPI_APPS: UPIApp[] = [
   { id: 'bhim', name: 'BHIM', icon: '🟠', packageName: 'in.org.npci.upiapp', scheme: 'upi' },
 ];
 
-// How long the voice assistant rests on each checkout step, so the customer can see it
-const AUTOPILOT_STEP_MS = 900;
 
-function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, onPayingChange, onBack, onOrderComplete, onViewOrders, onClearCart }: {
+function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, onAutopilotDone, onPayingChange, onBack, onOrderComplete, onViewOrders, onClearCart }: {
   cart: CartItem[];
   total: number;
   orderData: CreateOrderResponse | null;
   // Moves through the summary and saved address by itself and stops at the payment method, which is always the customer's
   // own choice: it never places the order
   autopilot: boolean;
+  // Told about each page; the next one comes when the promise is done
+  onAutopilotStep: (step: CheckoutStep) => Promise<void>;
   onAutopilotDone: (outcome: CheckoutOutcome) => void;
   // From placing the order until it is paid for
   onPayingChange: (paying: boolean) => void;
@@ -1573,19 +1574,36 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotDone, on
     else setPaymentStep('selectPayment');
   };
 
+  // What is on screen now, for after the Assistant has finished speaking
+  const onScreen = useRef({ toPay, deliveryProblem, delivery: '' });
+  onScreen.current = { toPay, deliveryProblem, delivery: [deliveryName, deliveryMobile, deliveryAddress, deliveryPinCode].join('|') };
   useEffect(() => {
     if (!autopilot) return;
-    const timer = setTimeout(() => {
-      if (paymentStep === 'review') setPaymentStep('address');
-      else if (paymentStep === 'address') {
-        if (deliveryProblem()) onAutopilotDone({ at: 'address' });
+    // The customer may go on by hand while the Assistant still speaks
+    let onThisPage = true;
+    const goOn = async () => {
+      if (paymentStep === 'review') {
+        await onAutopilotStep({ at: 'review' });
+        if (onThisPage) setPaymentStep('address');
+      } else if (paymentStep === 'address') {
+        if (onScreen.current.deliveryProblem()) return onAutopilotDone({ at: 'address' });
+        const { delivery } = onScreen.current;
+        await onAutopilotStep({ at: 'address', name: deliveryName, address: deliveryAddress, pinCode: deliveryPinCode });
+        if (!onThisPage) return;
+        // Someone changing the address mustn't lose the page under their fingers
+        if (onScreen.current.delivery !== delivery) onAutopilotDone(null);
         else setPaymentStep('selectPayment');
-      } else if (paymentStep === 'selectPayment') onAutopilotDone({ at: 'payment', toPay });
-    }, paymentStep === 'selectPayment' ? 300 : AUTOPILOT_STEP_MS);
-    return () => clearTimeout(timer);
-    // Runs again when an amount changes, so the total passed on is the one on screen
+      } else if (paymentStep === 'selectPayment') {
+        await onAutopilotStep({ at: 'payment', toPay: onScreen.current.toPay });
+        if (onThisPage) onAutopilotDone({ at: 'payment', toPay: onScreen.current.toPay });
+      } else onAutopilotDone(null);
+    };
+    // The Assistant was closed
+    goOn().catch(() => {});
+    return () => { onThisPage = false; };
+    // Once for each page, whatever else changes on it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autopilot, paymentStep, toPay, onAutopilotDone]);
+  }, [autopilot, paymentStep]);
 
   const paying = paymentStep === 'creating' || paymentStep === 'payment' || paymentStep === 'submitted';
   useEffect(() => {

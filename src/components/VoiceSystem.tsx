@@ -26,6 +26,9 @@ const useNativeDriver = Platform.OS !== 'web';
 // Where checkout stopped: ready to pay, an address to complete, or left by the customer (null)
 export type CheckoutOutcome = { at: 'payment'; toPay: number } | { at: 'address' } | null;
 
+// A checkout page the Assistant has reached and tells the customer about before going on
+export type CheckoutStep = { at: 'review' } | { at: 'address'; name: string; address: string; pinCode: string } | { at: 'payment'; toPay: number };
+
 type VoiceActions = {
   showProduct: (product: Product) => void;
   addProduct: (product: Product, quantity: number) => void;
@@ -35,8 +38,8 @@ type VoiceActions = {
   goTo: (tab: 'home' | 'categories' | 'orders') => void;
   // False when there is no earlier screen
   goBack: () => boolean;
-  // Goes through checkout up to the payment method
-  startCheckout: () => Promise<CheckoutOutcome>;
+  // Goes through checkout up to the payment method, waiting on each page until `tell` is done with it
+  startCheckout: (tell: (step: CheckoutStep) => Promise<void>) => Promise<CheckoutOutcome>;
 };
 
 type VoiceSystemProps = {
@@ -44,7 +47,8 @@ type VoiceSystemProps = {
   categories: Category[];
   cart: CartItem[];
   productOnScreen: Product | null;
-  // Shrunk: only the app's blinking symbol is shown, and the microphone is off until that is tapped
+  // Shrunk: only the app's blinking symbol is shown, and the microphone is off until that is tapped. It is silent then too,
+  // except while it goes through checkout
   small: boolean;
   // The page behind the window, and whether to blur it
   page: RefObject<ComponentRef<typeof View> | null>;
@@ -71,6 +75,14 @@ const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 const countOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity, 0);
 const totalOf = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * sellingPrice(item), 0);
 const savedOn = (cart: CartItem[]) => cart.reduce((sum, item) => sum + item.quantity * (item.price - sellingPrice(item)), 0);
+
+// "2 White Cement, 1 Drip Kit and 3 more products": a long order isn't read out to the end
+const MAX_READ_OUT = 6;
+function spokenList(cart: CartItem[]): string {
+  const names = cart.map((item) => `${item.quantity} ${item.name}`);
+  if (names.length > MAX_READ_OUT) names.splice(MAX_READ_OUT - 1, names.length, `${names.length - MAX_READ_OUT + 1} more products`);
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
 
 // A longer sentence that names no product isn't a command
 const MAX_COMMAND_WORDS = 8;
@@ -120,8 +132,8 @@ export function VoiceSystem(props: VoiceSystemProps) {
   // Tells the conversation that the window shrank or opened again
   const resizedRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    // Falls silent at once when it shrinks in the middle of a sentence
-    if (props.small && status === 'speaking') wakeRef.current?.();
+    // Falls silent at once when it shrinks, or is opened, in the middle of a sentence
+    if (status === 'speaking') wakeRef.current?.();
     resizedRef.current?.();
   }, [props.small]);
 
@@ -148,18 +160,22 @@ export function VoiceSystem(props: VoiceSystemProps) {
     let lastSaid = '';
     // Only shown. For sounds that may not have been meant for the Assistant, so it doesn't talk to a television or a busy shop
     const show = (text: string) => setReply(lastSaid = text);
-    const say = async (text: string) => {
-      lastSaid = text;
-      setReply(text);
-      // Shrunk meanwhile: it stays silent, and the text is there when the window opens again
-      if (latest.current.small) return;
+    // Says it whether shrunk or not
+    const tell = async (text: string) => {
+      cancelSound();
+      show(text);
       setStatus('speaking');
       const speech = speak(spokenForm(text), SPEECH_LANGUAGE);
       cancelSound = speech.cancel;
       // Tapping the symbol skips to the end of what is being said
       wakeRef.current = speech.cancel;
       await until(speech.done);
-      wakeRef.current = null;
+      if (wakeRef.current === speech.cancel) wakeRef.current = null;
+    };
+    const say = async (text: string) => {
+      // Shrunk meanwhile: it stays silent, and the text is there when the window opens again
+      if (latest.current.small) return show(text);
+      await tell(text);
       // Lets the speaker fall silent before the microphone opens, so it doesn't hear itself
       setStatus('working');
       await pause(200);
@@ -291,8 +307,6 @@ export function VoiceSystem(props: VoiceSystemProps) {
             return [];
           }
           if (type === 'back') {
-            setOptions([]);
-            await say(PHRASES.nextProduct);
             return [];
           }
         }
@@ -301,41 +315,76 @@ export function VoiceSystem(props: VoiceSystemProps) {
       }
     };
 
-    // True when checkout took over and the assistant's work is done
+    // Shrinks to the symbol and goes through checkout, telling the customer what is ordered, where it goes and what to pay.
+    // True when that is done; false when the customer opened the window again on the way, to go on talking
     const checkout = async (): Promise<boolean> => {
       if (latest.current.cart.length === 0) {
         await say(PHRASES.cartEmpty);
         return false;
       }
-      setStep(2);
-      latest.current.onSmallChange(false);
-      // Shown but not spoken: the steps take only a moment
-      setReply(PHRASES.address);
+      latest.current.onSmallChange(true);
       setStatus('working');
-      const outcome = await until(latest.current.actions.startCheckout());
-      if (outcome?.at === 'payment') {
-        setStep(3);
+      // Time to shrink, which cuts short whatever is being said
+      await pause(200);
+      const outcome = await until(latest.current.actions.startCheckout((step) => {
+        if (step.at === 'review') return tell(PHRASES.ordering(spokenList(latest.current.cart), cartSummary()[1]));
+        setStep(step.at === 'address' ? 2 : 3);
+        if (step.at === 'address') return tell(PHRASES.deliverTo(step.name, step.address, step.pinCode));
         chime('done');
-        await say(PHRASES.payment(rupees(outcome.toPay)));
-      } else if (outcome?.at === 'address') {
-        await say(PHRASES.addressMissing);
-      }
-      return true;
+        return tell(PHRASES.payment(rupees(step.toPay)));
+      }));
+      if (outcome?.at === 'address') await tell(PHRASES.addressMissing);
+      // Opening the window ends checkout first and then shows it
+      await pause(100);
+      if (latest.current.small) return true;
+      cancelSound();
+      if (latest.current.cart.length > 0) {
+        setStep(1);
+        show(PHRASES.soFar(...cartSummary()));
+        offer = 'more';
+      } else show(PHRASES.whichFirst);
+      return false;
     };
 
-    // Puts everything on the list into the cart at once; false when nothing was added
+    // How many of a material; null when the customer doesn't want it after all
+    const askQuantity = async (product: Product): Promise<number | null> => {
+      latest.current.actions.showProduct(product);
+      const question = PHRASES.howManyOf(product.name, rupees(sellingPrice(product)));
+      await say(question);
+      for (;;) {
+        show(question);
+        const answer = await hear();
+        const { type } = understand(answer, [], []);
+        if (type === 'stop') await end();
+        if (type === 'no' || type === 'back' || type === 'remove') return null;
+        // Leaves this one out; the conversation takes "checkout" as its next sentence
+        if (type === 'checkout') {
+          queuedRef.current = 'checkout';
+          return null;
+        }
+        // Speech recognition often writes a lone "two" or "four" like this
+        const quantity = quantityIn(answer.replace(/^\W*(?:to|too)\W*$/i, 'two').replace(/^\W*for\W*$/i, 'four'));
+        if (quantity !== null) return quantity;
+      }
+    };
+
+    // Puts everything on the list into the cart, asking how many where that wasn't said; false when nothing was added
     const addAll = async (items: Wanted[]): Promise<boolean> => {
       setStep(0);
       const chosen: { product: Product; quantity: number }[] = [];
       // Products that are clear go in right away, so the list fills up while the others are asked about
-      const ordered = [...items].sort((a, b) => Number(a.matches.length !== 1) - Number(b.matches.length !== 1));
+      const unclear = (item: Wanted) => Number(item.matches.length !== 1) * 2 + Number(!item.counted);
+      const ordered = [...items].sort((a, b) => unclear(a) - unclear(b));
       for (const item of ordered) {
         for (const product of await pick(item)) {
           lastProduct = product;
-          chosen.push({ product, quantity: item.quantity });
-          latest.current.actions.addProduct(product, item.quantity);
+          const quantity = item.counted ? item.quantity : await askQuantity(product);
+          if (quantity === null) continue;
+          chosen.push({ product, quantity });
+          latest.current.actions.addProduct(product, quantity);
         }
       }
+      if (chosen.length === 0 && items.some((item) => item.matches.length > 0) && queuedRef.current === null) await say(PHRASES.nextProduct);
       if (chosen.length === 1) latest.current.actions.showProduct(chosen[0].product);
       // Gives the cart a moment to take in the last item before it is summed up
       await pause(100);
@@ -361,7 +410,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
 
       // "remove cement" and "make cement five" are about what is in the cart, so only that is offered to choose from
       const pickInCart = async (): Promise<Product | null> => {
-        const wanted = command.type === 'remove' || command.type === 'set' ? command.items[0] ?? (it && { spoken: it.name, quantity: 1, matches: [it] }) : null;
+        const wanted = command.type === 'remove' || command.type === 'set' ? command.items[0] ?? (it && { spoken: it.name, quantity: 1, counted: false, matches: [it] }) : null;
         if (!wanted) {
           await say(PHRASES.whichFirst);
           return null;
@@ -379,7 +428,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'add': {
           // "Buy" or "order it" once the cart is filled means going on to checkout, not adding the product again
           if (command.items.length === 0 && command.type === 'buy' && (previousOffer === 'more' || previousOffer === 'checkout') && quantity === null) return checkout();
-          const items = command.items.length > 0 ? command.items : it ? [{ spoken: it.name, quantity: quantity ?? 1, matches: [it] }] : [];
+          const items = command.items.length > 0 ? command.items : it ? [{ spoken: it.name, quantity: quantity ?? 1, counted: quantity !== null, matches: [it] }] : [];
           if (items.length === 0) {
             await say(PHRASES.whichFirst);
             return false;
@@ -399,7 +448,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'yes':
           if (previousOffer === 'checkout') return checkout();
           if (previousOffer === 'product') return carryOut('buy');
-          // "Anything else?" "Yes."
+          // "Next material, or check out?" "Yes."
           if (previousOffer === 'more') {
             await say(PHRASES.nextProduct);
             offer = 'more';
@@ -484,7 +533,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
         case 'stop':
           return end();
         case 'no':
-          // "Anything else?" "No."
+          // "Next material, or check out?" "No."
           if (previousOffer === 'more') return checkout();
           await say(PHRASES.whichFirst);
           return false;

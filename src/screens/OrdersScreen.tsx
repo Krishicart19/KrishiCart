@@ -9,31 +9,32 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { api, Order } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { Product } from '../types/catalog';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 type OrderStatus = Order['orderStatus'];
 type Filter = 'all' | 'active' | 'delivered' | 'cancelled';
 
-const DARK = '#173B2B';
-const GREEN = '#1B7F3A';
-const MUTED = '#738078';
-const BORDER = '#EEEBE0';
-// The same soft yellows as on the Profile page
-const YELLOW = '#FFE066';
-const PALE_YELLOW = '#FFF1B8';
-const CREAM = '#FFF8E1';
-const PAGE = '#FBFAF5';
-// Stronger, for the tiles at the top
-const TILE_YELLOW = '#FFC107';
+// No green on this page: charcoal for texts and blue for what is done or can be tapped
+const DARK = '#1F2430';
+const BLUE = '#2459D6';
+const PALE_BLUE = '#E7EEFF';
+const MUTED = '#737985';
+const BORDER = '#ECEEF0';
+const PAGE = '#F5F6F7';
+// Two light yellows: for the summary and buttons, and for small surfaces
+const YELLOW = '#FFEC99';
+const PALE_YELLOW = '#FFF6D1';
 
-// Yellow while the order is on its way, deeper as it gets closer; green once it is there, red when cancelled
+// Yellow while the order is on its way, blue once it is there, red when cancelled
+const ON_ITS_WAY = { background: PALE_YELLOW, color: DARK };
 const STATUS: Record<OrderStatus, { label: string; icon: IoniconName; background: string; color: string }> = {
-  placed: { label: 'Placed', icon: 'receipt-outline', background: CREAM, color: '#6B5310' },
-  confirmed: { label: 'Confirmed', icon: 'checkmark-circle-outline', background: CREAM, color: '#6B5310' },
-  processing: { label: 'Packing', icon: 'cube-outline', background: PALE_YELLOW, color: '#6B5310' },
-  shipped: { label: 'On the way', icon: 'car-outline', background: PALE_YELLOW, color: '#6B5310' },
-  delivered: { label: 'Delivered', icon: 'checkmark-done-circle-outline', background: '#EAF4E6', color: '#2E6B1F' },
-  cancelled: { label: 'Cancelled', icon: 'close-circle-outline', background: '#FCEFED', color: '#B3261E' },
+  placed: { label: 'Placed', icon: 'receipt-outline', ...ON_ITS_WAY },
+  confirmed: { label: 'Confirmed', icon: 'checkmark-circle-outline', ...ON_ITS_WAY },
+  processing: { label: 'Packing', icon: 'cube-outline', ...ON_ITS_WAY },
+  shipped: { label: 'On the way', icon: 'bicycle-outline', ...ON_ITS_WAY },
+  delivered: { label: 'Delivered', icon: 'checkmark-done', background: PALE_BLUE, color: BLUE },
+  cancelled: { label: 'Cancelled', icon: 'close', background: '#FBE9E7', color: '#B3261E' },
 };
 
 // The delivery journey shown on the tracker, in order
@@ -55,11 +56,11 @@ const FILTERS: { key: Filter; label: string; matches: (order: Order) => boolean 
 ];
 
 function paymentBadge(order: Order): { label: string; background: string; color: string } {
-  if (order.paymentStatus === 'verified') return { label: 'Paid', background: '#EAF4E6', color: '#2E6B1F' };
-  if (order.paymentStatus === 'failed') return { label: 'Payment failed', background: '#FCEFED', color: '#B3261E' };
-  if (order.paymentMethod === 'COD') return { label: 'Pay on delivery', background: '#F4F2EA', color: '#4A5A52' };
-  if (order.paymentStatus === 'submitted') return { label: 'Verifying payment', background: CREAM, color: '#6B5310' };
-  return { label: 'Payment pending', background: PALE_YELLOW, color: '#6B5310' };
+  if (order.paymentStatus === 'verified') return { label: 'Paid', background: PALE_BLUE, color: BLUE };
+  if (order.paymentStatus === 'failed') return { label: 'Payment failed', background: '#FBE9E7', color: '#B3261E' };
+  if (order.paymentMethod === 'COD') return { label: 'Pay on delivery', background: '#F0F2F3', color: '#4A5560' };
+  if (order.paymentStatus === 'submitted') return { label: 'Verifying payment', background: PALE_YELLOW, color: DARK };
+  return { label: 'Payment pending', background: PALE_YELLOW, color: DARK };
 }
 
 const rupees = (amount: number | string) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -75,13 +76,13 @@ type OrdersScreenProps = {
   onBack: () => void;
   // Puts the order's items back in the cart; returns how many of them could be added (some may no longer be sold)
   onReorder: (order: Order) => number;
-  // Whether a product from an old order is still in the catalogue, so it can be reordered
-  isAvailable: (productId: string) => boolean;
+  // The product of an old order, for its picture; undefined when it is no longer sold and can't be reordered
+  productById: (productId: string) => Product | undefined;
 };
 
 // The user's orders: a summary, filter chips, and a card per order with a delivery tracker.
 // Pulling the page down loads them again. Tapping a card opens its details: every item, the delivery address, the bill and actions.
-export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenProps) {
+export function OrdersScreen({ onBack, onReorder, productById }: OrdersScreenProps) {
   const { user, token } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -132,7 +133,7 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
   };
 
   return (
-    <PullToRefresh refreshing={refreshing} onRefresh={refresh} style={styles.page} contentContainerStyle={styles.content}>
+    <PullToRefresh color={BLUE} refreshing={refreshing} onRefresh={refresh} style={styles.page} contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <BackButton onPress={onBack} />
         <Text style={styles.title}>Your orders</Text>
@@ -141,7 +142,7 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color={GREEN} style={{ marginTop: 60 }} />
+        <ActivityIndicator size="large" color={BLUE} style={{ marginTop: 60 }} />
       ) : error && orders.length === 0 ? (
         <View style={styles.emptyState}>
           <Ionicons name="cloud-offline-outline" size={48} color={MUTED} />
@@ -163,10 +164,12 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
       ) : (
         <>
           {/* At a glance: how many orders, how much spent, how many still on their way */}
-          <View style={styles.summaryRow}>
-            <SummaryTile icon="receipt-outline" value={String(summary.count)} label={summary.count === 1 ? 'Order' : 'Orders'} />
-            <SummaryTile icon="wallet-outline" value={rupees(summary.spent)} label="Total spent" />
-            <SummaryTile icon="time-outline" value={String(summary.active)} label="In progress" highlight={summary.active > 0} />
+          <View style={styles.summary}>
+            <SummaryFigure value={String(summary.count)} label={summary.count === 1 ? 'Order' : 'Orders'} />
+            <View style={styles.summaryDivider} />
+            <SummaryFigure value={rupees(summary.spent)} label="Total spent" />
+            <View style={styles.summaryDivider} />
+            <SummaryFigure value={String(summary.active)} label="In progress" />
           </View>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
@@ -175,7 +178,7 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
               const count = orders.filter(item.matches).length;
               return (
                 <Pressable key={item.key} onPress={() => setFilter(item.key)} style={[styles.filterChip, selected && styles.filterChipSelected]}>
-                  <Text style={styles.filterText}>{item.label}</Text>
+                  <Text style={[styles.filterText, selected && styles.filterTextSelected]}>{item.label}</Text>
                   <View style={[styles.filterCount, selected && styles.filterCountSelected]}>
                     <Text style={[styles.filterCountText, selected && styles.filterCountTextSelected]}>{count}</Text>
                   </View>
@@ -196,7 +199,7 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
                 onToggle={() => setExpandedId((current) => (current === order.id ? null : order.id))}
                 onCopyId={() => copyOrderId(order.id)}
                 onReorder={() => onReorder(order)}
-                canReorder={order.items?.some((item) => isAvailable(item.productId)) ?? false}
+                productById={productById}
               />
             ))
           )}
@@ -206,10 +209,9 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
   );
 }
 
-function SummaryTile({ icon, value, label, highlight = false }: { icon: IoniconName; value: string; label: string; highlight?: boolean }) {
+function SummaryFigure({ value, label }: { value: string; label: string }) {
   return (
-    <View style={[styles.summaryTile, highlight && styles.summaryTileHighlight]}>
-      <Ionicons name={icon} size={18} color={GREEN} />
+    <View style={styles.summaryFigure}>
       <Text numberOfLines={1} adjustsFontSizeToFit style={styles.summaryValue}>{value}</Text>
       <Text style={styles.summaryLabel}>{label}</Text>
     </View>
@@ -220,13 +222,13 @@ type OrderCardProps = {
   order: Order;
   expanded: boolean;
   copied: boolean;
-  canReorder: boolean;
+  productById: (productId: string) => Product | undefined;
   onToggle: () => void;
   onCopyId: () => void;
   onReorder: () => void;
 };
 
-function OrderCard({ order, expanded, copied, canReorder, onToggle, onCopyId, onReorder }: OrderCardProps) {
+function OrderCard({ order, expanded, copied, productById, onToggle, onCopyId, onReorder }: OrderCardProps) {
   const status = STATUS[order.orderStatus] ?? STATUS.placed;
   const payment = paymentBadge(order);
   const items = order.items ?? [];
@@ -237,73 +239,81 @@ function OrderCard({ order, expanded, copied, canReorder, onToggle, onCopyId, on
   const creditUsed = Number(order.creditUsed ?? 0);
   // The order stores only its grand total (items + delivery − coupon − referral bonus − credit), so delivery is what remains
   const delivery = Math.max(0, Number(order.totalAmount) - subtotal + couponDiscount + referralBonus + creditUsed);
-  const thumbnails = items.slice(0, 4);
+  const named = items.slice(0, 2);
+  const canReorder = items.some((item) => productById(item.productId));
+  const onItsWay = ACTIVE_STATUSES.includes(order.orderStatus);
 
   return (
     <View style={styles.card}>
-      <Pressable onPress={onToggle}>
+      <Pressable onPress={onToggle} style={({ pressed }) => pressed && { opacity: 0.7 }}>
+        {/* What is happening with the order comes first */}
         <View style={styles.cardTop}>
+          <View style={[styles.statusIcon, { backgroundColor: status.background }]}>
+            <Ionicons name={status.icon} size={22} color={status.color} />
+          </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.orderNumber}>Order #KC{order.id}</Text>
+            <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
             <Text style={styles.orderDate}>{formatDateTime(order.createdAt)}</Text>
           </View>
-          <View style={[styles.statusPill, { backgroundColor: status.background }]}>
-            <Ionicons name={status.icon} size={13} color={status.color} />
-            <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
+          <View style={styles.amount}>
+            <Text style={styles.total}>{rupees(order.totalAmount)}</Text>
+            <View style={[styles.paymentPill, { backgroundColor: payment.background }]}>
+              <Text style={[styles.paymentText, { color: payment.color }]}>{payment.label}</Text>
+            </View>
           </View>
         </View>
 
-        {/* First few items as pictures, then a "+N" for the rest */}
-        <View style={styles.thumbRow}>
-          {thumbnails.map((item) => (
-            <View key={item.id} style={styles.thumb}>
-              {item.productImage
-                ? <Image source={{ uri: item.productImage }} style={styles.thumbImage} resizeMode="contain" />
-                : <Ionicons name="cube-outline" size={20} color="#A0AAB2" />}
+        {onItsWay && <Progress status={order.orderStatus} />}
+
+        <View style={styles.contents}>
+          {named.map((item) => (
+            <View key={item.id} style={styles.contentsRow}>
+              <ItemPicture photo={item.productImage} product={productById(item.productId)} />
+              <Text numberOfLines={1} style={styles.contentsText}>{`${item.productName} × ${item.quantity}`}</Text>
             </View>
           ))}
-          {items.length > thumbnails.length && (
-            <View style={[styles.thumb, styles.thumbMore]}>
-              <Text style={styles.thumbMoreText}>+{items.length - thumbnails.length}</Text>
-            </View>
-          )}
-        </View>
-
-        <View style={styles.cardBottom}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.total}>{rupees(order.totalAmount)}</Text>
-            <Text style={styles.itemCount}>{itemCount} {itemCount === 1 ? 'item' : 'items'} · {order.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI'}</Text>
-          </View>
-          <View style={[styles.paymentPill, { backgroundColor: payment.background }]}>
-            <Text style={[styles.paymentText, { color: payment.color }]}>{payment.label}</Text>
-          </View>
-        </View>
-
-        {order.orderStatus === 'cancelled' ? (
-          <View style={styles.cancelledNote}>
-            <Ionicons name="information-circle-outline" size={16} color="#B3261E" />
-            <Text style={styles.cancelledText}>This order was cancelled.</Text>
-          </View>
-        ) : (
-          <Tracker status={order.orderStatus} />
-        )}
-
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleText}>{expanded ? 'Hide details' : 'View details'}</Text>
-          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={GREEN} />
+          {items.length > named.length && <Text style={styles.contentsMore}>{`+${items.length - named.length} more`}</Text>}
         </View>
       </Pressable>
 
+      <View style={styles.cardActions}>
+        <Pressable onPress={onToggle} style={({ pressed }) => [styles.detailsButton, pressed && { opacity: 0.7 }]}>
+          <Text style={styles.detailsButtonText}>{expanded ? 'Hide details' : 'View details'}</Text>
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={15} color={DARK} />
+        </Pressable>
+        <Pressable
+          onPress={onReorder}
+          disabled={!canReorder}
+          style={({ pressed }) => [styles.reorderButton, !canReorder && styles.buttonDisabled, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name="repeat" size={16} color={DARK} />
+          <Text style={styles.reorderText}>{canReorder ? 'Reorder' : 'Not available'}</Text>
+        </Pressable>
+      </View>
+
       {expanded && (
         <View style={styles.details}>
+          <View style={styles.orderIdRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.orderNumber}>Order #KC{order.id}</Text>
+              <Text style={styles.itemCount}>{itemCount} {itemCount === 1 ? 'item' : 'items'} · {order.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI'}</Text>
+            </View>
+            <Pressable onPress={onCopyId} hitSlop={8} style={styles.copyButton}>
+              <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={14} color={BLUE} />
+              <Text style={styles.copyText}>{copied ? 'Copied' : 'Copy order ID'}</Text>
+            </Pressable>
+          </View>
+          {order.orderStatus === 'cancelled' ? (
+            <View style={styles.cancelledNote}>
+              <Ionicons name="information-circle-outline" size={16} color="#B3261E" />
+              <Text style={styles.cancelledText}>This order was cancelled.</Text>
+            </View>
+          ) : <Tracker status={order.orderStatus} />}
+
           <Text style={styles.detailsHeading}>Items</Text>
           {items.map((item) => (
             <View key={item.id} style={styles.itemRow}>
-              <View style={styles.itemThumb}>
-                {item.productImage
-                  ? <Image source={{ uri: item.productImage }} style={styles.thumbImage} resizeMode="contain" />
-                  : <Ionicons name="cube-outline" size={18} color="#A0AAB2" />}
-              </View>
+              <ItemPicture photo={item.productImage} product={productById(item.productId)} />
               <View style={{ flex: 1 }}>
                 <Text numberOfLines={2} style={styles.itemName}>{item.productName}</Text>
                 <Text style={styles.itemMeta}>
@@ -317,7 +327,7 @@ function OrderCard({ order, expanded, copied, canReorder, onToggle, onCopyId, on
 
           <Text style={styles.detailsHeading}>Delivery address</Text>
           <View style={styles.addressBox}>
-            <Ionicons name="location-outline" size={18} color={GREEN} />
+            <Ionicons name="location-outline" size={18} color={BLUE} />
             <View style={{ flex: 1 }}>
               <Text style={styles.addressName}>{order.userName} · {order.userMobile}</Text>
               <Text style={styles.addressText}>{order.deliveryAddress}{order.pinCode ? ` – ${order.pinCode}` : ''}</Text>
@@ -327,28 +337,13 @@ function OrderCard({ order, expanded, copied, canReorder, onToggle, onCopyId, on
           <Text style={styles.detailsHeading}>Bill</Text>
           <View style={styles.billBox}>
             <BillRow label="Item total" value={rupees(subtotal)} />
-            <BillRow label="Delivery" value={delivery > 0 ? rupees(delivery) : 'FREE'} valueColor={delivery > 0 ? undefined : GREEN} />
-            {couponDiscount > 0 && <BillRow label={`Coupon${order.couponCode ? ` (${order.couponCode})` : ''}`} value={`− ${rupees(couponDiscount)}`} valueColor={GREEN} />}
-            {referralBonus > 0 && <BillRow label="Referral bonus" value={`− ${rupees(referralBonus)}`} valueColor={GREEN} />}
-            {creditUsed > 0 && <BillRow label="Krishi credit" value={`− ${rupees(creditUsed)}`} valueColor={GREEN} />}
+            <BillRow label="Delivery" value={delivery > 0 ? rupees(delivery) : 'FREE'} valueColor={delivery > 0 ? undefined : BLUE} />
+            {couponDiscount > 0 && <BillRow label={`Coupon${order.couponCode ? ` (${order.couponCode})` : ''}`} value={`− ${rupees(couponDiscount)}`} valueColor={BLUE} />}
+            {referralBonus > 0 && <BillRow label="Referral bonus" value={`− ${rupees(referralBonus)}`} valueColor={BLUE} />}
+            {creditUsed > 0 && <BillRow label="Krishi credit" value={`− ${rupees(creditUsed)}`} valueColor={BLUE} />}
             <View style={styles.billDivider} />
             <BillRow label={order.paymentStatus === 'verified' ? 'Total paid' : 'Total'} value={rupees(order.totalAmount)} bold />
             <BillRow label="Payment" value={`${order.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI'} · ${payment.label}`} />
-          </View>
-
-          <View style={styles.actions}>
-            <Pressable onPress={onCopyId} style={styles.secondaryButton}>
-              <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={16} color={DARK} />
-              <Text style={styles.secondaryButtonText}>{copied ? 'Copied' : 'Copy order ID'}</Text>
-            </Pressable>
-            <Pressable
-              onPress={onReorder}
-              disabled={!canReorder}
-              style={({ pressed }) => [styles.reorderButton, !canReorder && styles.buttonDisabled, pressed && { opacity: 0.7 }]}
-            >
-              <Ionicons name="repeat" size={16} color={DARK} />
-              <Text style={styles.reorderText}>{canReorder ? 'Reorder' : 'Not available'}</Text>
-            </Pressable>
           </View>
         </View>
       )}
@@ -356,7 +351,31 @@ function OrderCard({ order, expanded, copied, canReorder, onToggle, onCopyId, on
   );
 }
 
-// Dots joined by lines: done steps in green, the current one ringed, the rest grey.
+// The photo from the order or the catalogue; without one, the product's emoji on its own colour
+function ItemPicture({ photo, product }: { photo?: string | null; product: Product | undefined }) {
+  const uri = photo || product?.imageUrl;
+  return (
+    <View style={[styles.picture, { backgroundColor: uri ? '#FFFFFF' : product?.color ?? '#F0F2F3' }]}>
+      {uri
+        ? <Image source={{ uri }} style={styles.pictureImage} resizeMode="contain" />
+        : product?.emoji
+          ? <Text style={styles.pictureEmoji}>{product.emoji}</Text>
+          : <Ionicons name="cube-outline" size={20} color="#A0AAB2" />}
+    </View>
+  );
+}
+
+// How far along the order is: one piece of the bar for each step
+function Progress({ status }: { status: OrderStatus }) {
+  const currentIndex = STEPS.findIndex((step) => step.status === status);
+  return (
+    <View style={styles.progress}>
+      {STEPS.map((step, index) => <View key={step.status} style={[styles.progressPiece, index <= currentIndex && styles.progressDone]} />)}
+    </View>
+  );
+}
+
+// Dots joined by lines: done steps in blue, the current one ringed, the rest grey.
 // Each step is a column with its dot centred over its label, and half a line on either side reaching its neighbours.
 function Tracker({ status }: { status: OrderStatus }) {
   const currentIndex = STEPS.findIndex((step) => step.status === status);
@@ -404,65 +423,77 @@ const styles = StyleSheet.create({
   primaryButton: { backgroundColor: YELLOW, borderRadius: 10, marginTop: 20, paddingHorizontal: 22, paddingVertical: 12 },
   primaryButtonText: { color: DARK, fontSize: 14, fontWeight: '700' },
 
-  summaryRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  // Yellow tiles with green text; the highlighted one gets a green outline
-  summaryTile: { backgroundColor: TILE_YELLOW, borderColor: TILE_YELLOW, borderRadius: 14, borderWidth: 2, flex: 1, gap: 4, padding: 10 },
-  summaryTileHighlight: { borderColor: GREEN },
-  summaryValue: { color: GREEN, fontSize: 16, fontWeight: '700' },
-  summaryLabel: { color: DARK, fontSize: 12 },
+  summary: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 20, flexDirection: 'row', marginBottom: 16, paddingVertical: 18 },
+  summaryFigure: { alignItems: 'center', flex: 1, paddingHorizontal: 6 },
+  summaryDivider: { backgroundColor: 'rgba(31, 36, 48, 0.16)', height: 30, width: 1 },
+  summaryValue: { color: DARK, fontSize: 21, fontWeight: '800' },
+  summaryLabel: { color: 'rgba(31, 36, 48, 0.78)', fontSize: 12, fontWeight: '600', marginTop: 2 },
 
   filterRow: { gap: 8, marginBottom: 14, paddingRight: 4 },
-  filterChip: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingVertical: 7 },
-  filterChipSelected: { backgroundColor: PALE_YELLOW, borderColor: YELLOW },
+  filterChip: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 999, flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingVertical: 9 },
+  filterChipSelected: { backgroundColor: DARK },
   filterText: { color: DARK, fontSize: 13, fontWeight: '600' },
-  filterCount: { alignItems: 'center', backgroundColor: '#F4F2EA', borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 },
-  filterCountSelected: { backgroundColor: '#FFFFFF' },
+  filterTextSelected: { color: '#FFFFFF' },
+  filterCount: { alignItems: 'center', backgroundColor: '#F0F2F3', borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 },
+  filterCountSelected: { backgroundColor: YELLOW },
   filterCountText: { color: MUTED, fontSize: 12, fontWeight: '700' },
   filterCountTextSelected: { color: DARK },
   noMatch: { color: MUTED, fontSize: 14, marginTop: 30, textAlign: 'center' },
 
-  card: { backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 16, borderWidth: 1, marginBottom: 12, padding: 14 },
-  cardTop: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
-  orderNumber: { color: DARK, fontSize: 15, fontWeight: '700' },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 2px 10px rgba(31, 36, 48, 0.06)', marginBottom: 12, padding: 16 },
+  cardTop: { alignItems: 'center', flexDirection: 'row', gap: 12 },
+  statusIcon: { alignItems: 'center', borderRadius: 14, height: 44, justifyContent: 'center', width: 44 },
+  statusText: { fontSize: 16, fontWeight: '700' },
   orderDate: { color: MUTED, fontSize: 12, marginTop: 2 },
-  statusPill: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 4, paddingHorizontal: 9, paddingVertical: 5 },
-  statusText: { fontSize: 12, fontWeight: '700' },
+  amount: { alignItems: 'flex-end', gap: 4 },
+  total: { color: DARK, fontSize: 17, fontWeight: '800' },
+  paymentPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  paymentText: { fontSize: 11, fontWeight: '700' },
 
-  thumbRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  thumb: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 10, borderWidth: 1, height: 46, justifyContent: 'center', overflow: 'hidden', width: 46 },
-  thumbImage: { height: '90%', width: '90%' },
-  thumbMore: { backgroundColor: CREAM },
-  thumbMoreText: { color: MUTED, fontSize: 13, fontWeight: '700' },
+  progress: { flexDirection: 'row', gap: 5, marginTop: 14 },
+  progressPiece: { backgroundColor: '#E8EBED', borderRadius: 3, flex: 1, height: 5 },
+  progressDone: { backgroundColor: BLUE },
 
-  cardBottom: { alignItems: 'center', flexDirection: 'row', marginTop: 12 },
-  total: { color: DARK, fontSize: 17, fontWeight: '700' },
+  contents: { gap: 8, marginTop: 14 },
+  contentsRow: { alignItems: 'center', flexDirection: 'row', gap: 12 },
+  contentsText: { color: '#3A4150', flex: 1, fontSize: 14 },
+  contentsMore: { color: MUTED, fontSize: 12, marginLeft: 56 },
+
+  cardActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  detailsButton: { alignItems: 'center', backgroundColor: '#F0F2F3', borderRadius: 12, flex: 1, flexDirection: 'row', gap: 4, justifyContent: 'center', paddingVertical: 11 },
+  detailsButtonText: { color: DARK, fontSize: 13, fontWeight: '700' },
+  reorderButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 12, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
+  reorderText: { color: DARK, fontSize: 13, fontWeight: '700' },
+  buttonDisabled: { backgroundColor: '#F0F2F3', opacity: 0.55 },
+
+  orderIdRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+  orderNumber: { color: DARK, fontSize: 14, fontWeight: '700' },
   itemCount: { color: MUTED, fontSize: 12, marginTop: 2 },
-  paymentPill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  paymentText: { fontSize: 12, fontWeight: '700' },
+  copyButton: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  copyText: { color: BLUE, fontSize: 12, fontWeight: '700' },
+  picture: { alignItems: 'center', borderColor: BORDER, borderRadius: 12, borderWidth: 1, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
+  pictureImage: { height: '90%', width: '90%' },
+  pictureEmoji: { fontSize: 22 },
 
-  cancelledNote: { alignItems: 'center', backgroundColor: '#FCEFED', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 8 },
+  cancelledNote: { alignItems: 'center', backgroundColor: '#FBE9E7', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 8 },
   cancelledText: { color: '#B3261E', fontSize: 12 },
 
   tracker: { flexDirection: 'row', marginTop: 14 },
   trackerStep: { alignItems: 'center', flex: 1 },
   trackerLineRow: { alignItems: 'center', alignSelf: 'stretch', flexDirection: 'row', height: 20 },
-  trackerBar: { backgroundColor: '#E6E3D8', flex: 1, height: 3 },
+  trackerBar: { backgroundColor: '#E1E5E8', flex: 1, height: 3 },
   trackerBarHidden: { backgroundColor: 'transparent' },
-  trackerBarDone: { backgroundColor: GREEN },
-  trackerDot: { alignItems: 'center', backgroundColor: '#E6E3D8', borderRadius: 8, height: 16, justifyContent: 'center', width: 16 },
-  trackerDotDone: { backgroundColor: GREEN },
-  trackerDotCurrent: { borderColor: '#BFE3C9', borderRadius: 10, borderWidth: 3, height: 20, width: 20 },
-  trackerLabel: { color: '#7A847F', fontSize: 11, marginTop: 4, textAlign: 'center' },
+  trackerBarDone: { backgroundColor: BLUE },
+  trackerDot: { alignItems: 'center', backgroundColor: '#E1E5E8', borderRadius: 8, height: 16, justifyContent: 'center', width: 16 },
+  trackerDotDone: { backgroundColor: BLUE },
+  trackerDotCurrent: { borderColor: '#BDD0FF', borderRadius: 10, borderWidth: 3, height: 20, width: 20 },
+  trackerLabel: { color: '#7A808C', fontSize: 11, marginTop: 4, textAlign: 'center' },
   trackerLabelDone: { color: MUTED },
-  trackerLabelCurrent: { color: GREEN, fontWeight: '700' },
+  trackerLabelCurrent: { color: BLUE, fontWeight: '700' },
 
-  toggleRow: { alignItems: 'center', borderTopColor: '#F4F2EA', borderTopWidth: 1, flexDirection: 'row', gap: 4, justifyContent: 'center', marginTop: 12, paddingTop: 10 },
-  toggleText: { color: GREEN, fontSize: 13, fontWeight: '700' },
-
-  details: { marginTop: 4 },
+  details: { borderTopColor: BORDER, borderTopWidth: 1, marginTop: 16, paddingTop: 14 },
   detailsHeading: { color: MUTED, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, marginBottom: 8, marginTop: 14, textTransform: 'uppercase' },
   itemRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginBottom: 10 },
-  itemThumb: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 8, borderWidth: 1, height: 42, justifyContent: 'center', overflow: 'hidden', width: 42 },
   itemName: { color: DARK, fontSize: 13, fontWeight: '600' },
   itemMeta: { color: MUTED, fontSize: 12, marginTop: 2 },
   itemTotal: { color: DARK, fontSize: 13, fontWeight: '700' },
@@ -476,12 +507,5 @@ const styles = StyleSheet.create({
   billLabel: { color: MUTED, fontSize: 13 },
   billValue: { color: DARK, flexShrink: 1, fontSize: 13, fontWeight: '600', textAlign: 'right' },
   billBold: { color: DARK, fontSize: 14, fontWeight: '700' },
-  billDivider: { backgroundColor: '#E9E5D6', height: 1, marginVertical: 2 },
-
-  actions: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  secondaryButton: { alignItems: 'center', borderColor: BORDER, borderRadius: 10, borderWidth: 1, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
-  secondaryButtonText: { color: DARK, fontSize: 13, fontWeight: '600' },
-  reorderButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 10, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
-  reorderText: { color: DARK, fontSize: 13, fontWeight: '700' },
-  buttonDisabled: { opacity: 0.45 },
+  billDivider: { backgroundColor: '#E1E5E8', height: 1, marginVertical: 2 },
 });

@@ -4,25 +4,24 @@ import { ActivityIndicator, Platform, RefreshControl, ScrollView, StyleSheet, Vi
 import type { ScrollViewInstance, StyleProp } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-const GREEN = '#1B7F3A';
 // How far the sign follows the finger, and how far it must come for letting go to refresh
 const MAX_PULL = 90;
 const ENOUGH = 60;
 // A finger or mouse never holds quite still, so a shorter move than this is a tap
 const DRAG_START = 8;
 
-type Props = { refreshing: boolean; onRefresh: () => void; style?: StyleProp<ViewStyle>; contentContainerStyle?: StyleProp<ViewStyle>; children: ReactNode };
+type Props = { color: string; refreshing: boolean; onRefresh: () => void; style?: StyleProp<ViewStyle>; contentContainerStyle?: StyleProp<ViewStyle>; children: ReactNode };
 
 // A page that loads again when it is pulled down from its top. Phones have this built in; browsers get their own below
 export function PullToRefresh(props: Props) {
   if (Platform.OS === 'web') return <BrowserPullToRefresh {...props} />;
-  const { refreshing, onRefresh, ...scroll } = props;
+  const { color, refreshing, onRefresh, ...scroll } = props;
   return (
-    <ScrollView {...scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[GREEN]} tintColor={GREEN} />} />
+    <ScrollView {...scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[color]} tintColor={color} />} />
   );
 }
 
-function BrowserPullToRefresh({ refreshing, onRefresh, style, contentContainerStyle, children }: Props) {
+function BrowserPullToRefresh({ color, refreshing, onRefresh, style, contentContainerStyle, children }: Props) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [pull, setPull] = useState(0);
   const latest = useRef({ refreshing, onRefresh });
@@ -102,7 +101,7 @@ function BrowserPullToRefresh({ refreshing, onRefresh, style, contentContainerSt
       </ScrollView>
       {shown > 0 && (
         <View pointerEvents="none" style={[styles.sign, { opacity: Math.min(1, shown / ENOUGH), transform: [{ translateY: shown }, { rotate: refreshing ? '0deg' : `${shown * 4}deg` }] }]}>
-          {refreshing ? <ActivityIndicator size="small" color={GREEN} /> : <Ionicons name="refresh" size={20} color={GREEN} />}
+          {refreshing ? <ActivityIndicator size="small" color={color} /> : <Ionicons name="refresh" size={20} color={color} />}
         </View>
       )}
     </View>
