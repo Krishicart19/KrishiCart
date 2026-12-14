@@ -49,7 +49,7 @@ export function AssistantBubble({ onPress }: { onPress: () => void }) {
     positionRead.then(() => {
       if (stale) return;
       // At first in the top corner, just left of where pages have their own button
-      current.current = latest.current(lastPosition ?? { x: area.width - SIZE - 52, y: insets.top + 21 });
+      current.current = latest.current(lastPosition ?? { x: area.width - SIZE - 58, y: insets.top + 21 });
       place.setValue(current.current);
       setPlaced(true);
     });

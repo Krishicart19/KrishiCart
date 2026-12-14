@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Typography';
 import * as Clipboard from 'expo-clipboard';
 import { BackButton } from '../components/BackButton';
+import { PullToRefresh } from '../components/PullToRefresh';
 import { Ionicons } from '@expo/vector-icons';
 
 import { api, Order } from '../api';
@@ -16,16 +17,23 @@ type Filter = 'all' | 'active' | 'delivered' | 'cancelled';
 const DARK = '#173B2B';
 const GREEN = '#1B7F3A';
 const MUTED = '#738078';
-const BORDER = '#E8EDF2';
-const YELLOW = '#FFC107';
+const BORDER = '#EEEBE0';
+// The same soft yellows as on the Profile page
+const YELLOW = '#FFE066';
+const PALE_YELLOW = '#FFF1B8';
+const CREAM = '#FFF8E1';
+const PAGE = '#FBFAF5';
+// Stronger, for the tiles at the top
+const TILE_YELLOW = '#FFC107';
 
+// Yellow while the order is on its way, deeper as it gets closer; green once it is there, red when cancelled
 const STATUS: Record<OrderStatus, { label: string; icon: IoniconName; background: string; color: string }> = {
-  placed: { label: 'Placed', icon: 'receipt-outline', background: '#F3E5F5', color: '#6A1B9A' },
-  confirmed: { label: 'Confirmed', icon: 'checkmark-circle-outline', background: '#E8F1FF', color: '#1E4E8C' },
-  processing: { label: 'Packing', icon: 'cube-outline', background: '#FFF3E0', color: '#8A4B00' },
-  shipped: { label: 'On the way', icon: 'car-outline', background: '#FDECC8', color: '#7A5200' },
-  delivered: { label: 'Delivered', icon: 'checkmark-done-circle-outline', background: '#E4F3D8', color: '#2E6B1F' },
-  cancelled: { label: 'Cancelled', icon: 'close-circle-outline', background: '#FFEBEE', color: '#B3261E' },
+  placed: { label: 'Placed', icon: 'receipt-outline', background: CREAM, color: '#6B5310' },
+  confirmed: { label: 'Confirmed', icon: 'checkmark-circle-outline', background: CREAM, color: '#6B5310' },
+  processing: { label: 'Packing', icon: 'cube-outline', background: PALE_YELLOW, color: '#6B5310' },
+  shipped: { label: 'On the way', icon: 'car-outline', background: PALE_YELLOW, color: '#6B5310' },
+  delivered: { label: 'Delivered', icon: 'checkmark-done-circle-outline', background: '#EAF4E6', color: '#2E6B1F' },
+  cancelled: { label: 'Cancelled', icon: 'close-circle-outline', background: '#FCEFED', color: '#B3261E' },
 };
 
 // The delivery journey shown on the tracker, in order
@@ -47,11 +55,11 @@ const FILTERS: { key: Filter; label: string; matches: (order: Order) => boolean 
 ];
 
 function paymentBadge(order: Order): { label: string; background: string; color: string } {
-  if (order.paymentStatus === 'verified') return { label: 'Paid', background: '#E4F3D8', color: '#2E6B1F' };
-  if (order.paymentStatus === 'failed') return { label: 'Payment failed', background: '#FFEBEE', color: '#B3261E' };
-  if (order.paymentMethod === 'COD') return { label: 'Pay on delivery', background: '#F1F3F5', color: '#4A5560' };
-  if (order.paymentStatus === 'submitted') return { label: 'Verifying payment', background: '#E8F1FF', color: '#1E4E8C' };
-  return { label: 'Payment pending', background: '#FFF3E0', color: '#8A4B00' };
+  if (order.paymentStatus === 'verified') return { label: 'Paid', background: '#EAF4E6', color: '#2E6B1F' };
+  if (order.paymentStatus === 'failed') return { label: 'Payment failed', background: '#FCEFED', color: '#B3261E' };
+  if (order.paymentMethod === 'COD') return { label: 'Pay on delivery', background: '#F4F2EA', color: '#4A5A52' };
+  if (order.paymentStatus === 'submitted') return { label: 'Verifying payment', background: CREAM, color: '#6B5310' };
+  return { label: 'Payment pending', background: PALE_YELLOW, color: '#6B5310' };
 }
 
 const rupees = (amount: number | string) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -72,7 +80,7 @@ type OrdersScreenProps = {
 };
 
 // The user's orders: a summary, filter chips, and a card per order with a delivery tracker.
-// Tapping a card opens its details: every item, the delivery address, the bill and actions.
+// Pulling the page down loads them again. Tapping a card opens its details: every item, the delivery address, the bill and actions.
 export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenProps) {
   const { user, token } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -124,18 +132,12 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
   };
 
   return (
-    <ScrollView
-      style={styles.page}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[GREEN]} tintColor={GREEN} />}
-    >
+    <PullToRefresh refreshing={refreshing} onRefresh={refresh} style={styles.page} contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <BackButton onPress={onBack} />
         <Text style={styles.title}>Your orders</Text>
-        <Pressable onPress={refresh} style={styles.roundButton} accessibilityLabel="Refresh orders">
-          <Ionicons name="refresh" size={20} color="#1F2933" />
-        </Pressable>
+        {/* As wide as the back button, so the title stays in the middle */}
+        <View style={{ width: 40 }} />
       </View>
 
       {loading ? (
@@ -173,7 +175,7 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
               const count = orders.filter(item.matches).length;
               return (
                 <Pressable key={item.key} onPress={() => setFilter(item.key)} style={[styles.filterChip, selected && styles.filterChipSelected]}>
-                  <Text style={[styles.filterText, selected && styles.filterTextSelected]}>{item.label}</Text>
+                  <Text style={styles.filterText}>{item.label}</Text>
                   <View style={[styles.filterCount, selected && styles.filterCountSelected]}>
                     <Text style={[styles.filterCountText, selected && styles.filterCountTextSelected]}>{count}</Text>
                   </View>
@@ -200,7 +202,7 @@ export function OrdersScreen({ onBack, onReorder, isAvailable }: OrdersScreenPro
           )}
         </>
       )}
-    </ScrollView>
+    </PullToRefresh>
   );
 }
 
@@ -391,32 +393,30 @@ function BillRow({ label, value, bold = false, valueColor }: { label: string; va
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: '#F6F8FA', flex: 1 },
+  page: { backgroundColor: PAGE, flex: 1 },
   content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  roundButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 3px 8px rgba(31, 41, 51, 0.15)', elevation: 4, height: 40, justifyContent: 'center', width: 40 },
   title: { color: DARK, fontSize: 21, fontWeight: '700' },
 
   emptyState: { alignItems: 'center', marginTop: 70, paddingHorizontal: 24 },
   emptyTitle: { color: DARK, fontSize: 18, fontWeight: '700', marginTop: 14 },
   emptyText: { color: MUTED, fontSize: 14, marginTop: 6, textAlign: 'center' },
-  primaryButton: { backgroundColor: '#FFC107', borderRadius: 10, marginTop: 20, paddingHorizontal: 22, paddingVertical: 12 },
+  primaryButton: { backgroundColor: YELLOW, borderRadius: 10, marginTop: 20, paddingHorizontal: 22, paddingVertical: 12 },
   primaryButtonText: { color: DARK, fontSize: 14, fontWeight: '700' },
 
   summaryRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   // Yellow tiles with green text; the highlighted one gets a green outline
-  summaryTile: { backgroundColor: YELLOW, borderColor: YELLOW, borderRadius: 14, borderWidth: 2, flex: 1, gap: 4, padding: 10 },
+  summaryTile: { backgroundColor: TILE_YELLOW, borderColor: TILE_YELLOW, borderRadius: 14, borderWidth: 2, flex: 1, gap: 4, padding: 10 },
   summaryTileHighlight: { borderColor: GREEN },
   summaryValue: { color: GREEN, fontSize: 16, fontWeight: '700' },
   summaryLabel: { color: DARK, fontSize: 12 },
 
   filterRow: { gap: 8, marginBottom: 14, paddingRight: 4 },
   filterChip: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingVertical: 7 },
-  filterChipSelected: { backgroundColor: DARK, borderColor: DARK },
+  filterChipSelected: { backgroundColor: PALE_YELLOW, borderColor: YELLOW },
   filterText: { color: DARK, fontSize: 13, fontWeight: '600' },
-  filterTextSelected: { color: '#FFFFFF' },
-  filterCount: { alignItems: 'center', backgroundColor: '#EEF1F4', borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 },
-  filterCountSelected: { backgroundColor: '#FFC107' },
+  filterCount: { alignItems: 'center', backgroundColor: '#F4F2EA', borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 },
+  filterCountSelected: { backgroundColor: '#FFFFFF' },
   filterCountText: { color: MUTED, fontSize: 12, fontWeight: '700' },
   filterCountTextSelected: { color: DARK },
   noMatch: { color: MUTED, fontSize: 14, marginTop: 30, textAlign: 'center' },
@@ -431,7 +431,7 @@ const styles = StyleSheet.create({
   thumbRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   thumb: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 10, borderWidth: 1, height: 46, justifyContent: 'center', overflow: 'hidden', width: 46 },
   thumbImage: { height: '90%', width: '90%' },
-  thumbMore: { backgroundColor: '#F1F3F5' },
+  thumbMore: { backgroundColor: CREAM },
   thumbMoreText: { color: MUTED, fontSize: 13, fontWeight: '700' },
 
   cardBottom: { alignItems: 'center', flexDirection: 'row', marginTop: 12 },
@@ -440,23 +440,23 @@ const styles = StyleSheet.create({
   paymentPill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   paymentText: { fontSize: 12, fontWeight: '700' },
 
-  cancelledNote: { alignItems: 'center', backgroundColor: '#FFF5F5', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 8 },
+  cancelledNote: { alignItems: 'center', backgroundColor: '#FCEFED', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 8 },
   cancelledText: { color: '#B3261E', fontSize: 12 },
 
   tracker: { flexDirection: 'row', marginTop: 14 },
   trackerStep: { alignItems: 'center', flex: 1 },
   trackerLineRow: { alignItems: 'center', alignSelf: 'stretch', flexDirection: 'row', height: 20 },
-  trackerBar: { backgroundColor: '#DDE2E6', flex: 1, height: 3 },
+  trackerBar: { backgroundColor: '#E6E3D8', flex: 1, height: 3 },
   trackerBarHidden: { backgroundColor: 'transparent' },
   trackerBarDone: { backgroundColor: GREEN },
-  trackerDot: { alignItems: 'center', backgroundColor: '#DDE2E6', borderRadius: 8, height: 16, justifyContent: 'center', width: 16 },
+  trackerDot: { alignItems: 'center', backgroundColor: '#E6E3D8', borderRadius: 8, height: 16, justifyContent: 'center', width: 16 },
   trackerDotDone: { backgroundColor: GREEN },
   trackerDotCurrent: { borderColor: '#BFE3C9', borderRadius: 10, borderWidth: 3, height: 20, width: 20 },
   trackerLabel: { color: '#7A847F', fontSize: 11, marginTop: 4, textAlign: 'center' },
   trackerLabelDone: { color: MUTED },
   trackerLabelCurrent: { color: GREEN, fontWeight: '700' },
 
-  toggleRow: { alignItems: 'center', borderTopColor: '#F0F2F4', borderTopWidth: 1, flexDirection: 'row', gap: 4, justifyContent: 'center', marginTop: 12, paddingTop: 10 },
+  toggleRow: { alignItems: 'center', borderTopColor: '#F4F2EA', borderTopWidth: 1, flexDirection: 'row', gap: 4, justifyContent: 'center', marginTop: 12, paddingTop: 10 },
   toggleText: { color: GREEN, fontSize: 13, fontWeight: '700' },
 
   details: { marginTop: 4 },
@@ -467,21 +467,21 @@ const styles = StyleSheet.create({
   itemMeta: { color: MUTED, fontSize: 12, marginTop: 2 },
   itemTotal: { color: DARK, fontSize: 13, fontWeight: '700' },
 
-  addressBox: { backgroundColor: '#F6F8FA', borderRadius: 12, flexDirection: 'row', gap: 8, padding: 10 },
+  addressBox: { backgroundColor: PAGE, borderRadius: 12, flexDirection: 'row', gap: 8, padding: 10 },
   addressName: { color: DARK, fontSize: 13, fontWeight: '700' },
   addressText: { color: MUTED, fontSize: 12, lineHeight: 17, marginTop: 2 },
 
-  billBox: { backgroundColor: '#F6F8FA', borderRadius: 12, gap: 6, padding: 10 },
+  billBox: { backgroundColor: PAGE, borderRadius: 12, gap: 6, padding: 10 },
   billRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   billLabel: { color: MUTED, fontSize: 13 },
   billValue: { color: DARK, flexShrink: 1, fontSize: 13, fontWeight: '600', textAlign: 'right' },
   billBold: { color: DARK, fontSize: 14, fontWeight: '700' },
-  billDivider: { backgroundColor: '#E2E6EA', height: 1, marginVertical: 2 },
+  billDivider: { backgroundColor: '#E9E5D6', height: 1, marginVertical: 2 },
 
   actions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   secondaryButton: { alignItems: 'center', borderColor: BORDER, borderRadius: 10, borderWidth: 1, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
   secondaryButtonText: { color: DARK, fontSize: 13, fontWeight: '600' },
-  reorderButton: { alignItems: 'center', backgroundColor: '#FFC107', borderRadius: 10, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
+  reorderButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 10, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', paddingVertical: 11 },
   reorderText: { color: DARK, fontSize: 13, fontWeight: '700' },
   buttonDisabled: { opacity: 0.45 },
 });

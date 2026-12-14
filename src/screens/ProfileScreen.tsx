@@ -16,9 +16,12 @@ type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 const DARK = '#173B2B';
 const GREEN = '#1B7F3A';
-const YELLOW = '#FFC107';
+// Soft yellows, calmer than the shop's header
+const YELLOW = '#FFE066';
+const PALE_YELLOW = '#FFF1B8';
+const CREAM = '#FFF8E1';
 const MUTED = '#738078';
-const BORDER = '#E8EDF2';
+const BORDER = '#EEEBE0';
 
 const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
@@ -86,7 +89,7 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
           <Text numberOfLines={1} style={styles.heroName}>{user.fullName}</Text>
           <Text style={styles.heroDetail}>+91 {user.mobileNumber}</Text>
           <View style={styles.memberPill}>
-            <Ionicons name="leaf" size={11} color={DARK} />
+            <Ionicons name="leaf" size={11} color={GREEN} />
             <Text style={styles.memberText}>Member since {memberSince}</Text>
           </View>
         </View>
@@ -199,7 +202,7 @@ function DetailRow({ icon, label, value, last = false }: { icon: IoniconName; la
 
 function MenuRow({ icon, label, hint, onPress, last = false }: { icon: IoniconName; label: string; hint?: string; onPress?: () => void; last?: boolean }) {
   return (
-    <Pressable disabled={!onPress} onPress={onPress} style={({ pressed }) => [styles.row, last && styles.rowLast, pressed && { backgroundColor: '#F6F8FA' }]}>
+    <Pressable disabled={!onPress} onPress={onPress} style={({ pressed }) => [styles.row, last && styles.rowLast, pressed && { backgroundColor: '#FBFAF5' }]}>
       <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={GREEN} /></View>
       <View style={{ flex: 1 }}>
         <Text style={styles.menuLabel}>{label}</Text>
@@ -279,27 +282,27 @@ function Field({ label, ...inputProps }: { label: string } & ComponentProps<type
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: '#F6F8FA', flex: 1 },
+  page: { backgroundColor: '#FBFAF5', flex: 1 },
   content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
   title: { color: DARK, fontSize: 21, fontWeight: '700' },
 
-  hero: { alignItems: 'center', backgroundColor: DARK, borderRadius: 20, flexDirection: 'row', gap: 14, overflow: 'hidden', padding: 18 },
-  // A soft gold circle peeking in from the corner
-  heroDecor: { backgroundColor: 'rgba(255, 193, 7, 0.18)', borderRadius: 90, height: 180, position: 'absolute', right: -60, top: -70, width: 180 },
-  avatar: { alignItems: 'center', backgroundColor: YELLOW, borderColor: 'rgba(255, 255, 255, 0.35)', borderRadius: 34, borderWidth: 3, height: 68, justifyContent: 'center', width: 68 },
+  hero: { alignItems: 'center', backgroundColor: PALE_YELLOW, borderRadius: 20, flexDirection: 'row', gap: 14, overflow: 'hidden', padding: 18 },
+  // A lighter circle peeking in from the corner
+  heroDecor: { backgroundColor: 'rgba(255, 255, 255, 0.45)', borderRadius: 90, height: 180, position: 'absolute', right: -60, top: -70, width: 180 },
+  avatar: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: YELLOW, borderRadius: 34, borderWidth: 3, height: 68, justifyContent: 'center', width: 68 },
   avatarText: { color: DARK, fontSize: 24, fontWeight: '800' },
-  heroName: { color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
-  heroDetail: { color: 'rgba(255, 255, 255, 0.8)', fontSize: 13, marginTop: 2 },
-  memberPill: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: YELLOW, borderRadius: 999, flexDirection: 'row', gap: 4, marginTop: 8, paddingHorizontal: 9, paddingVertical: 3 },
+  heroName: { color: DARK, fontSize: 20, fontWeight: '700' },
+  heroDetail: { color: '#4A5A52', fontSize: 13, marginTop: 2 },
+  memberPill: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: 'rgba(255, 255, 255, 0.75)', borderRadius: 999, flexDirection: 'row', gap: 4, marginTop: 8, paddingHorizontal: 9, paddingVertical: 3 },
   memberText: { color: DARK, fontSize: 12, fontWeight: '700' },
 
   statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  // Yellow tiles with green text; the highlighted one gets a green outline
-  stat: { alignItems: 'center', backgroundColor: YELLOW, borderColor: YELLOW, borderRadius: 14, borderWidth: 2, flex: 1, paddingHorizontal: 6, paddingVertical: 12 },
-  statHighlight: { borderColor: GREEN },
-  statValue: { color: GREEN, fontSize: 18, fontWeight: '700' },
-  statLabel: { color: DARK, fontSize: 12, marginTop: 2 },
+  // White tiles; the highlighted one is pale yellow
+  stat: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 14, borderWidth: 1, flex: 1, paddingHorizontal: 6, paddingVertical: 12 },
+  statHighlight: { backgroundColor: CREAM, borderColor: YELLOW },
+  statValue: { color: DARK, fontSize: 18, fontWeight: '700' },
+  statLabel: { color: MUTED, fontSize: 12, marginTop: 2 },
 
   section: { marginTop: 20 },
   sectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 4 },
@@ -308,21 +311,21 @@ const styles = StyleSheet.create({
   sectionActionText: { color: GREEN, fontSize: 13, fontWeight: '700' },
   card: { backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
 
-  row: { alignItems: 'center', borderBottomColor: '#F0F2F4', borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  row: { alignItems: 'center', borderBottomColor: '#F4F2EA', borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   rowLast: { borderBottomWidth: 0 },
-  rowIcon: { alignItems: 'center', backgroundColor: '#EAF5EC', borderRadius: 10, height: 34, justifyContent: 'center', width: 34 },
+  rowIcon: { alignItems: 'center', backgroundColor: CREAM, borderRadius: 10, height: 34, justifyContent: 'center', width: 34 },
   rowLabel: { color: MUTED, fontSize: 12 },
   rowValue: { color: DARK, fontSize: 14, fontWeight: '600', marginTop: 2 },
   menuLabel: { color: DARK, fontSize: 14, fontWeight: '600' },
 
-  addressRow: { borderBottomColor: '#F0F2F4', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  addressRow: { borderBottomColor: '#F4F2EA', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   addressName: { color: DARK, fontSize: 13, fontWeight: '700' },
   addressText: { color: MUTED, fontSize: 12, lineHeight: 17, marginTop: 2 },
 
   editCard: { padding: 14 },
   field: { marginBottom: 12 },
   fieldLabel: { color: MUTED, fontSize: 12, marginBottom: 6 },
-  input: { backgroundColor: '#F6F8FA', borderColor: BORDER, borderRadius: 10, borderWidth: 1, color: DARK, fontSize: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  input: { backgroundColor: '#FBFAF5', borderColor: BORDER, borderRadius: 10, borderWidth: 1, color: DARK, fontSize: 14, paddingHorizontal: 12, paddingVertical: 10 },
   inputMultiline: { minHeight: 70, textAlignVertical: 'top' },
   editNote: { color: MUTED, fontSize: 12 },
   errorBox: { alignItems: 'center', backgroundColor: '#FFF5F5', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 10 },
@@ -333,6 +336,6 @@ const styles = StyleSheet.create({
   saveButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 10, flex: 1, justifyContent: 'center', paddingVertical: 12 },
   saveText: { color: DARK, fontSize: 14, fontWeight: '700' },
 
-  signOutButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#F3C7C3', borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 24, paddingVertical: 14 },
+  signOutButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#F0DAD7', borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 24, paddingVertical: 14 },
   signOutText: { color: '#B3261E', fontSize: 15, fontWeight: '700' },
 });

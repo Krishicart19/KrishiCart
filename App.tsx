@@ -30,7 +30,6 @@ import { AdCarousel } from './src/components/AdCarousel';
 import { AdGrid } from './src/components/AdGrid';
 import { DealsCountdown } from './src/components/DealsCountdown';
 import { TrustStrip } from './src/components/TrustStrip';
-import { categoryTint } from './src/config/categoryColors';
 import { ProductRail } from './src/components/ProductRail';
 import { BlurTargetView } from 'expo-blur';
 import { HEADER_WAVE_HEIGHT, HeaderWave } from './src/components/HeaderWave';
@@ -1091,7 +1090,7 @@ function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (categor
         <View key={`row-${rowIndex}`} style={styles.categoryGridRow}>
           {rowItems.map((item) => (
             <Pressable key={item.id} onPress={() => onPress(item)} style={styles.categoryCard}>
-              <View style={[styles.categoryIconCircle, categoryTint(item.parentId ?? item.id)]}>
+              <View style={styles.categoryIconCircle}>
                 {item.imageUrl
                   ? <Image source={{ uri: item.imageUrl }} style={styles.categoryImage} resizeMode="cover" />
                   : <Text style={styles.categoryEmoji}>{item.icon}</Text>}
@@ -2524,7 +2523,7 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#1D2B27', fontSize: 22, fontWeight: '700', marginBottom: 14 },
   categoryGridRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', rowGap: 12 },
   categoryCard: { alignItems: 'center', justifyContent: 'flex-start', margin: 3, width: '23%' },
-  categoryIconCircle: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#F0F6FC', borderColor: '#E2E5EA', borderRadius: 18, borderWidth: 1, justifyContent: 'center', overflow: 'hidden', width: '100%' },
+  categoryIconCircle: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#F8FBFE', borderColor: '#E2E5EA', borderRadius: 18, borderWidth: 1, justifyContent: 'center', overflow: 'hidden', width: '100%' },
   categoryImage: { height: '100%', width: '100%' },
   categoryEmoji: { fontSize: 40 },
   categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },

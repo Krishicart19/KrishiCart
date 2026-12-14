@@ -9,7 +9,7 @@ import { REFERRAL, referralShareMessage } from '../config/referrals';
 
 const DARK = '#173B2B';
 const GREEN = '#1B7F3A';
-const GOLD = '#FFC107';
+const YELLOW = '#FFE066';
 const MUTED = '#738078';
 const useNativeDriver = Platform.OS !== 'web';
 
@@ -119,7 +119,7 @@ export function ReferFriendCard() {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: '#FFF8DC', borderColor: '#F2C94C', borderRadius: 18, borderWidth: 1, marginTop: 20, padding: 16 },
+  card: { backgroundColor: '#FFF8E1', borderColor: '#F3E3A6', borderRadius: 18, borderWidth: 1, marginTop: 20, padding: 16 },
   top: { alignItems: 'flex-start', flexDirection: 'row', gap: 12 },
   title: { color: DARK, fontSize: 18, fontWeight: '700' },
   subtitle: { color: '#4A5A52', fontSize: 13, lineHeight: 19, marginTop: 4 },
@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   whatsapp: { alignItems: 'center', backgroundColor: '#1FA855', borderRadius: 12, flex: 1, flexDirection: 'row', gap: 8, justifyContent: 'center', paddingVertical: 12 },
   whatsappText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  share: { alignItems: 'center', backgroundColor: GOLD, borderRadius: 12, justifyContent: 'center', width: 48 },
+  share: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 12, justifyContent: 'center', width: 48 },
   stats: { backgroundColor: '#FFFFFF', borderRadius: 12, flexDirection: 'row', marginTop: 14, paddingVertical: 10 },
   stat: { alignItems: 'center', flex: 1 },
   statValue: { color: DARK, fontSize: 16, fontWeight: '700' },
