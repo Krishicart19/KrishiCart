@@ -1,14 +1,15 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api, User, SignUpData, SignInData } from '../api';
+import { api, AuthResponse, User, SignUpData, SignInData } from '../api';
 
 type AuthContextType = {
   user: User | null;
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  signUp: (data: SignUpData) => Promise<void>;
-  signIn: (data: SignInData) => Promise<void>;
+  // True when the customer is signed in, false when a code was sent to their mobile number and has to be given along
+  signUp: (data: SignUpData, code?: string) => Promise<boolean>;
+  signIn: (data: SignInData, code?: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   updateProfile: (data: Partial<SignUpData>) => Promise<void>;
 };
@@ -58,21 +59,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signUp = useCallback(async (data: SignUpData) => {
-    const result = await api.signUp(data);
+  const startSession = useCallback(async (result: AuthResponse | null) => {
+    if (!result) return false;
     await AsyncStorage.setItem(TOKEN_KEY, result.token);
     await AsyncStorage.setItem(USER_KEY, JSON.stringify(result.user));
     setToken(result.token);
     setUser(result.user);
+    return true;
   }, []);
 
-  const signIn = useCallback(async (data: SignInData) => {
-    const result = await api.signIn(data);
-    await AsyncStorage.setItem(TOKEN_KEY, result.token);
-    await AsyncStorage.setItem(USER_KEY, JSON.stringify(result.user));
-    setToken(result.token);
-    setUser(result.user);
-  }, []);
+  const signUp = useCallback(async (data: SignUpData, code?: string) => startSession(await api.signUp(data, code)), [startSession]);
+  const signIn = useCallback(async (data: SignInData, code?: string) => startSession(await api.signIn(data, code)), [startSession]);
 
   const signOut = useCallback(async () => {
     await AsyncStorage.removeItem(TOKEN_KEY);

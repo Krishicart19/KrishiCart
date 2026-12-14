@@ -8,12 +8,16 @@ import { User } from '../entities/User';
 import { PasswordReset } from '../entities/PasswordReset';
 import { SmsService } from './sms.service';
 import { ReferralService } from './referral.service';
+import { LoginCodeService } from './loginCode.service';
 
 const RESET_CODE_TTL_MS = 10 * 60 * 1000;
 const RESET_MAX_ATTEMPTS = 5;
 
 // What the customer can fix (shown as-is): a wrong or expired code
 export class PasswordResetError extends Error {}
+
+// OTP_REQUIRED=false in backend/.env turns the SMS codes at sign-up and sign-in off, for the time without a real SMS provider
+export const otpRequired = () => process.env.OTP_REQUIRED !== 'false';
 
 const JWT_SECRET = env.jwtSecret;
 const JWT_EXPIRES_IN = '7d';
@@ -43,7 +47,8 @@ export interface AuthResponse {
   token: string;
 }
 
-export interface ProfileUpdateData extends Partial<SignUpData> {
+// A mobile number is proven by an SMS code, so it can't simply be edited
+export interface ProfileUpdateData extends Partial<Omit<SignUpData, 'mobileNumber'>> {
   currentPassword?: string;
 }
 
@@ -51,8 +56,9 @@ export interface ProfileUpdateData extends Partial<SignUpData> {
 export class ProfileUpdateError extends Error {}
 
 export const AuthService = {
+  // Without an SMS code everything is checked and a code is sent (null); the same call with that code creates the account.
   // `referralCode` is a friend's code typed at sign-up; an unknown code refuses the sign-up so the customer can fix it
-  async signUp(data: SignUpData, referralCode?: string): Promise<AuthResponse> {
+  async signUp(data: SignUpData, referralCode?: string, code?: string): Promise<AuthResponse | null> {
     const repo = userRepository();
 
     const existingUser = await repo.findOne({ where: { email: data.email } });
@@ -66,6 +72,14 @@ export const AuthService = {
 
     const referredBy = referralCode ? await ReferralService.referrerIdFor(referralCode) : null;
 
+    if (otpRequired()) {
+      if (!code) {
+        await LoginCodeService.send(data.mobileNumber, 'signup');
+        return null;
+      }
+      await LoginCodeService.use(data.mobileNumber, 'signup', code);
+    }
+
     const user = repo.create({ ...data, referredBy, referralCode: await ReferralService.generateCode() });
     await repo.save(user);
 
@@ -74,7 +88,8 @@ export const AuthService = {
     return { user: user.toJSON(), token };
   },
 
-  async signIn(data: SignInData): Promise<AuthResponse> {
+  // The right password without an SMS code sends one (null); both together sign the customer in
+  async signIn(data: SignInData, code?: string): Promise<AuthResponse | null> {
     const repo = userRepository();
 
     const user = await repo.findOne({ where: { mobileNumber: data.mobileNumber } });
@@ -85,6 +100,14 @@ export const AuthService = {
     const isValidPassword = await user.comparePassword(data.password);
     if (!isValidPassword) {
       throw new Error('Invalid mobile number or password');
+    }
+
+    if (otpRequired()) {
+      if (!code) {
+        await LoginCodeService.send(user.mobileNumber, 'signin');
+        return null;
+      }
+      await LoginCodeService.use(user.mobileNumber, 'signin', code);
     }
 
     const token = signToken(user);
@@ -105,12 +128,6 @@ export const AuthService = {
     const user = await repo.findOne({ where: { id: userId } });
     if (!user) return null;
 
-    if (data.mobileNumber && data.mobileNumber !== user.mobileNumber) {
-      if (await repo.findOne({ where: { mobileNumber: data.mobileNumber } })) {
-        throw new ProfileUpdateError('Mobile number already registered');
-      }
-    }
-
     // A token alone is not enough to change the password, so a stolen token cannot lock the owner out
     if (data.password) {
       if (!data.currentPassword || !(await user.comparePassword(data.currentPassword))) {
@@ -119,7 +136,6 @@ export const AuthService = {
     }
 
     if (data.fullName) user.fullName = data.fullName;
-    if (data.mobileNumber) user.mobileNumber = data.mobileNumber;
     if (data.pinCode) user.pinCode = data.pinCode;
     if (data.address) user.address = data.address;
     if (data.password) {

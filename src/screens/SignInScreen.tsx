@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { Text, TextInput } from '../components/Typography';
 import { useAuth } from '../context/AuthContext';
+import { CodeScreen } from './CodeScreen';
 
 type Props = {
   onSwitchToSignUp: () => void;
@@ -14,6 +15,9 @@ export function SignInScreen({ onSwitchToSignUp, onForgotPassword }: Props) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const details = { mobileNumber: mobileNumber.trim(), password };
+  const backToDetails = useCallback(() => setCodeSent(false), []);
 
   const handleSignIn = async () => {
     if (!mobileNumber.trim() || !password.trim()) {
@@ -30,13 +34,25 @@ export function SignInScreen({ onSwitchToSignUp, onForgotPassword }: Props) {
     setLoading(true);
 
     try {
-      await signIn({ mobileNumber: mobileNumber.trim(), password });
+      if (!(await signIn(details))) setCodeSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed');
     } finally {
       setLoading(false);
     }
   };
+
+  if (codeSent) {
+    return (
+      <CodeScreen
+        mobileNumber={details.mobileNumber}
+        buttonLabel="Sign In"
+        onSubmit={async (code) => { await signIn(details, code); }}
+        onResend={async () => { await signIn(details); }}
+        onBack={backToDetails}
+      />
+    );
+  }
 
   return (
     <KeyboardAvoidingView

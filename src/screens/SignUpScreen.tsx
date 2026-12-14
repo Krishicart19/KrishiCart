@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { Text, TextInput } from '../components/Typography';
 import { useAuth } from '../context/AuthContext';
+import { CodeScreen } from './CodeScreen';
 
 type Props = {
   onSwitchToSignIn: () => void;
@@ -19,6 +20,17 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
   const [referralCode, setReferralCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const backToDetails = useCallback(() => setCodeSent(false), []);
+  const details = {
+    fullName: fullName.trim(),
+    email: email.trim(),
+    mobileNumber: mobileNumber.trim(),
+    password,
+    pinCode: pinCode.trim(),
+    address: address.trim(),
+    referralCode: referralCode.trim() || undefined,
+  };
 
   const handleSignUp = async () => {
     if (!fullName.trim() || !email.trim() || !mobileNumber.trim() ||
@@ -51,21 +63,25 @@ export function SignUpScreen({ onSwitchToSignIn }: Props) {
     setLoading(true);
 
     try {
-      await signUp({
-        fullName: fullName.trim(),
-        email: email.trim(),
-        mobileNumber: mobileNumber.trim(),
-        password,
-        pinCode: pinCode.trim(),
-        address: address.trim(),
-        referralCode: referralCode.trim() || undefined,
-      });
+      if (!(await signUp(details))) setCodeSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign up failed');
     } finally {
       setLoading(false);
     }
   };
+
+  if (codeSent) {
+    return (
+      <CodeScreen
+        mobileNumber={details.mobileNumber}
+        buttonLabel="Create Account"
+        onSubmit={async (code) => { await signUp(details, code); }}
+        onResend={async () => { await signUp(details); }}
+        onBack={backToDetails}
+      />
+    );
+  }
 
   return (
     <KeyboardAvoidingView

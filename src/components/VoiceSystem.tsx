@@ -34,7 +34,7 @@ type VoiceActions = {
   goTo: (tab: 'home' | 'categories' | 'orders') => void;
   // False when there is no earlier screen
   goBack: () => boolean;
-  // Signs in if needed, then goes through checkout up to the payment method
+  // Goes through checkout up to the payment method
   startCheckout: () => Promise<CheckoutOutcome>;
 };
 
@@ -43,9 +43,6 @@ type VoiceSystemProps = {
   categories: Category[];
   cart: CartItem[];
   productOnScreen: Product | null;
-  isAuthenticated: boolean;
-  // Out of sight while the customer signs in; the conversation goes on afterwards
-  hidden: boolean;
   // Shrunk: only the app's blinking symbol is shown, and the microphone is off until that is tapped
   small: boolean;
   onSmallChange: (small: boolean) => void;
@@ -297,7 +294,6 @@ export function VoiceSystem(props: VoiceSystemProps) {
       }
       setStep(2);
       latest.current.onSmallChange(false);
-      if (!latest.current.isAuthenticated) await say(PHRASES.signIn);
       // Shown but not spoken: the steps take only a moment
       setReply(PHRASES.address);
       setStatus('working');
@@ -520,7 +516,7 @@ export function VoiceSystem(props: VoiceSystemProps) {
     answer(text);
   };
 
-  if (props.hidden || props.small) return null;
+  if (props.small) return null;
 
   const { cart, productOnScreen, actions } = props;
   const changeByHand = (product: Product, change: number) => {

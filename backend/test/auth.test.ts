@@ -1,6 +1,6 @@
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, bearer, resetData, signUpCustomer, startTestDatabase, stopTestDatabase } from './helpers';
+import { app, bearer, loginCodes, resetData, signUpCustomer, startTestDatabase, stopTestDatabase, withCode } from './helpers';
 import request from 'supertest';
 import { SmsService } from '../src/services/sms.service';
 
@@ -11,7 +11,7 @@ beforeEach(resetData);
 describe('sign up and sign in', () => {
   it('creates an account and signs in with the mobile number', async () => {
     const customer = await signUpCustomer();
-    const signIn = await request(app).post('/api/auth/signin').send({ mobileNumber: customer.mobileNumber, password: customer.password });
+    const signIn = await withCode('/api/auth/signin', { mobileNumber: customer.mobileNumber, password: customer.password });
     assert.equal(signIn.status, 200);
     assert.ok(signIn.body.token);
     assert.equal(signIn.body.user.password, undefined, 'the password hash is never sent');
@@ -19,7 +19,7 @@ describe('sign up and sign in', () => {
 
   it('rejects a wrong password', async () => {
     const customer = await signUpCustomer();
-    const signIn = await request(app).post('/api/auth/signin').send({ mobileNumber: customer.mobileNumber, password: 'not-the-password' });
+    const signIn = await withCode('/api/auth/signin', { mobileNumber: customer.mobileNumber, password: 'not-the-password' });
     assert.equal(signIn.status, 401);
   });
 
@@ -43,8 +43,92 @@ describe('sign up and sign in', () => {
     const customer = await signUpCustomer();
     const edit = await request(app).put('/api/auth/profile').set(bearer(customer.token)).send({ fullName: 'Renamed' });
     assert.equal(edit.status, 200);
-    const signIn = await request(app).post('/api/auth/signin').send({ mobileNumber: customer.mobileNumber, password: customer.password });
+    const signIn = await withCode('/api/auth/signin', { mobileNumber: customer.mobileNumber, password: customer.password });
     assert.equal(signIn.status, 200);
+  });
+});
+
+describe('sign-up and sign-in codes', () => {
+  const details = { fullName: 'New', email: 'new@example.com', mobileNumber: '7888888888', password: 'testpass123', pinCode: '411001', address: 'Street' };
+  const other = (code: string) => (code === '000000' ? '111111' : '000000');
+
+  it('creates no account and gives no token before the code is entered', async () => {
+    const first = await request(app).post('/api/auth/signup').send(details);
+    assert.equal(first.status, 202);
+    assert.equal(first.body.token, undefined);
+    assert.equal(first.body.codeRequired, true);
+    assert.doesNotMatch(JSON.stringify(first.body), new RegExp(loginCodes.get(details.mobileNumber)!), 'the code is only in the SMS');
+
+    const wrong = await request(app).post('/api/auth/signup').send({ ...details, code: other(loginCodes.get(details.mobileNumber)!) });
+    assert.equal(wrong.status, 400);
+    assert.equal((await request(app).post('/api/auth/signin').send(details)).status, 401, 'there is no account yet');
+
+    const right = await request(app).post('/api/auth/signup').send({ ...details, code: loginCodes.get(details.mobileNumber) });
+    assert.equal(right.status, 201);
+    assert.ok(right.body.token);
+  });
+
+  it('signs in only with both the password and the code, and takes a code once', async () => {
+    const { mobileNumber, password } = await signUpCustomer();
+    const signIn = (body: object) => request(app).post('/api/auth/signin').send({ mobileNumber, password, ...body });
+
+    const first = await signIn({});
+    assert.equal(first.status, 202);
+    assert.equal(first.body.token, undefined);
+    const code = loginCodes.get(mobileNumber)!;
+    assert.equal((await signIn({ code, password: 'not-the-password' })).status, 401);
+    assert.equal((await signIn({ code: other(code) })).status, 401);
+    assert.equal((await signIn({ code: 'abc' })).status, 400);
+    assert.equal((await signIn({ code })).status, 200);
+    assert.equal((await signIn({ code })).status, 401, 'a code works only once');
+  });
+
+  it('sends no code for a wrong password', async () => {
+    const { mobileNumber } = await signUpCustomer();
+    loginCodes.clear();
+    assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password: 'not-the-password' })).status, 401);
+    assert.equal(loginCodes.size, 0);
+  });
+
+  it('a new code retires the old one, and a sign-up code is no sign-in code', async () => {
+    const { mobileNumber, password } = await signUpCustomer();
+    const signUpCode = loginCodes.get(mobileNumber)!;
+    await request(app).post('/api/auth/signin').send({ mobileNumber, password });
+    const old = loginCodes.get(mobileNumber)!;
+    await request(app).post('/api/auth/signin').send({ mobileNumber, password });
+    const newest = loginCodes.get(mobileNumber)!;
+    for (const code of [signUpCode, old]) {
+      if (code !== newest) assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password, code })).status, 401);
+    }
+    assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password, code: newest })).status, 200);
+  });
+
+  it('locks a code after 5 wrong guesses, also when they come at once', async () => {
+    const { mobileNumber, password } = await signUpCustomer();
+    await request(app).post('/api/auth/signin').send({ mobileNumber, password });
+    const code = loginCodes.get(mobileNumber)!;
+    await Promise.all(Array.from({ length: 6 }, () => request(app).post('/api/auth/signin').send({ mobileNumber, password, code: other(code) })));
+    assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password, code })).status, 401);
+  });
+
+  it('needs no code while OTP_REQUIRED is false, but still the password', async () => {
+    process.env.OTP_REQUIRED = 'false';
+    try {
+      const created = await request(app).post('/api/auth/signup').send(details);
+      assert.equal(created.status, 201);
+      const { mobileNumber, password } = details;
+      assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password })).status, 200);
+      assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password: 'not-the-password' })).status, 401);
+    } finally {
+      process.env.OTP_REQUIRED = 'true';
+    }
+  });
+
+  it('does not change the mobile number through the profile', async () => {
+    const customer = await signUpCustomer();
+    const edit = await request(app).put('/api/auth/profile').set(bearer(customer.token)).send({ mobileNumber: '7000000001', fullName: 'Renamed' });
+    assert.equal(edit.status, 200);
+    assert.equal(edit.body.mobileNumber, customer.mobileNumber);
   });
 });
 
@@ -102,7 +186,7 @@ describe('forgot password', () => {
     assert.equal(again.status, 400, 'a code works only once');
 
     assert.equal((await request(app).get('/api/auth/profile').set(bearer(customer.token))).status, 401, 'existing sessions are signed out');
-    const signIn = await request(app).post('/api/auth/signin').send({ mobileNumber: customer.mobileNumber, password: 'resetpass123' });
+    const signIn = await withCode('/api/auth/signin', { mobileNumber: customer.mobileNumber, password: 'resetpass123' });
     assert.equal(signIn.status, 200);
   });
 

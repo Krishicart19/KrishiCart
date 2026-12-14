@@ -6,14 +6,28 @@ dotenv.config();
 if (!process.env.DB_NAME) throw new Error('Set DB_NAME in backend/.env');
 if (!process.env.DB_NAME.endsWith('_test')) process.env.DB_NAME = `${process.env.DB_NAME}_test`;
 process.env.NODE_ENV = 'test';
+// Whatever backend/.env says
+process.env.OTP_REQUIRED = 'true';
 
 import { Client } from 'pg';
 import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import { AppDataSource } from '../src/config/database';
 import { createApp } from '../src/app';
+import { SmsService } from '../src/services/sms.service';
 
 export const app = createApp();
+
+// Sign-up and sign-in codes are kept here instead of being sent by SMS
+export const loginCodes = new Map<string, string>();
+SmsService.sendLoginCode = async (mobileNumber, code) => { loginCodes.set(mobileNumber, code); };
+
+// Sign-up and sign-in take two requests: the first sends a code, the second carries it
+export async function withCode(path: '/api/auth/signup' | '/api/auth/signin', body: { mobileNumber: string } & Record<string, unknown>) {
+  const first = await request(app).post(path).send(body);
+  if (first.status !== 202) return first;
+  return request(app).post(path).send({ ...body, code: loginCodes.get(body.mobileNumber) });
+}
 
 async function createTestDatabaseIfMissing(): Promise<void> {
   const client = new Client({
@@ -57,7 +71,7 @@ export async function resetData(): Promise<void> {
   // Checked against the live connection too, right before anything is deleted
   const [{ name }] = await AppDataSource.query('SELECT current_database() AS name');
   assertTestDatabase(name);
-  await AppDataSource.query('TRUNCATE users, admins, orders, order_items, cart_items, reviews, password_resets RESTART IDENTITY CASCADE');
+  await AppDataSource.query('TRUNCATE users, admins, orders, order_items, cart_items, reviews, password_resets, login_codes RESTART IDENTITY CASCADE');
   await AppDataSource.query('UPDATE products SET review_count = 0, stock = 0');
 }
 
@@ -67,7 +81,7 @@ let nextMobile = 7000000000;
 export async function signUpCustomer(overrides: Partial<{ fullName: string; password: string }> = {}) {
   const mobileNumber = String(nextMobile++);
   const password = overrides.password ?? 'testpass123';
-  const response = await request(app).post('/api/auth/signup').send({
+  const response = await withCode('/api/auth/signup', {
     fullName: overrides.fullName ?? 'Test Customer',
     email: `c${mobileNumber}@example.com`,
     mobileNumber,

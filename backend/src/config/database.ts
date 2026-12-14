@@ -12,6 +12,7 @@ import { OrderItem } from '../entities/OrderItem';
 import { Promotion } from '../entities/Promotion';
 import { PasswordReset } from '../entities/PasswordReset';
 import { Review } from '../entities/Review';
+import { LoginCode } from '../entities/LoginCode';
 import { CreateTables1726600000000 } from '../migrations/1726600000000-CreateTables';
 import { SeedData1726600000001 } from '../migrations/1726600000001-SeedData';
 import { CreateUsersTable1726600000002 } from '../migrations/1726600000002-CreateUsersTable';
@@ -31,6 +32,7 @@ import { CreatePasswordResets1726600000015 } from '../migrations/1726600000015-C
 import { CreateReviews1726600000016 } from '../migrations/1726600000016-CreateReviews';
 import { AddOrderCoupon1726600000017 } from '../migrations/1726600000017-AddOrderCoupon';
 import { AddReferrals1726600000018 } from '../migrations/1726600000018-AddReferrals';
+import { CreateLoginCodes1726600000019 } from '../migrations/1726600000019-CreateLoginCodes';
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
@@ -41,8 +43,8 @@ export const AppDataSource = new DataSource({
   database: env.db.name,
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
-  entities: [Category, Product, CartItem, User, Admin, ProductImage, Order, OrderItem, Promotion, PasswordReset, Review],
-  migrations: [CreateTables1726600000000, SeedData1726600000001, CreateUsersTable1726600000002, CreateAdminTables1726600000003, AddDiscountColumn1726600000004, AddImageUrlColumns1726600000005, AddSizesColumn1726600000006, CreateOrdersTables1726600000007, AddCategoryParent1726600000008, CreatePromotions1726600000009, AddBottomAdTiles1726600000010, AddMoreAdTiles1726600000011, AddOfferTiles1726600000012, UniqueMobileNumber1726600000013, AddTokenVersion1726600000014, CreatePasswordResets1726600000015, CreateReviews1726600000016, AddOrderCoupon1726600000017, AddReferrals1726600000018],
+  entities: [Category, Product, CartItem, User, Admin, ProductImage, Order, OrderItem, Promotion, PasswordReset, Review, LoginCode],
+  migrations: [CreateTables1726600000000, SeedData1726600000001, CreateUsersTable1726600000002, CreateAdminTables1726600000003, AddDiscountColumn1726600000004, AddImageUrlColumns1726600000005, AddSizesColumn1726600000006, CreateOrdersTables1726600000007, AddCategoryParent1726600000008, CreatePromotions1726600000009, AddBottomAdTiles1726600000010, AddMoreAdTiles1726600000011, AddOfferTiles1726600000012, UniqueMobileNumber1726600000013, AddTokenVersion1726600000014, CreatePasswordResets1726600000015, CreateReviews1726600000016, AddOrderCoupon1726600000017, AddReferrals1726600000018, CreateLoginCodes1726600000019],
   migrationsTableName: 'typeorm_migrations',
 });
 

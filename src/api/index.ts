@@ -102,6 +102,17 @@ const mapProduct = (p: APIProduct): Product => ({
   reviewCount: p.reviewCount ?? 0,
 });
 
+async function signInRequest(path: 'signup' | 'signin', body: object, problem: string): Promise<AuthResponse | null> {
+  const response = await fetch(`${API_BASE}/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || problem);
+  return response.status === 202 ? null : result;
+}
+
 export const api = {
   async getCategories(): Promise<Category[]> {
     const response = await fetch(`${API_BASE}/categories`);
@@ -148,26 +159,14 @@ export const api = {
     return data.map(mapProduct);
   },
 
-  async signUp(data: SignUpData): Promise<AuthResponse> {
-    const response = await fetch(`${API_BASE}/auth/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Sign up failed');
-    return result;
+  // Both take two calls while the server asks for SMS codes: the first checks the details and has a code sent (null), the
+  // second carries that code. Otherwise the first one is enough
+  async signUp(data: SignUpData, code?: string): Promise<AuthResponse | null> {
+    return signInRequest('signup', { ...data, code }, 'Sign up failed');
   },
 
-  async signIn(data: SignInData): Promise<AuthResponse> {
-    const response = await fetch(`${API_BASE}/auth/signin`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Sign in failed');
-    return result;
+  async signIn(data: SignInData, code?: string): Promise<AuthResponse | null> {
+    return signInRequest('signin', { ...data, code }, 'Sign in failed');
   },
 
   async getReviews(productId: string): Promise<{ summary: ReviewSummary; reviews: Review[] }> {

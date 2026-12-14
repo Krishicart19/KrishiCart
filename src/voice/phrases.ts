@@ -26,7 +26,6 @@ export const PHRASES = {
   cartEmpty: 'Your quest list is empty. What do you need?',
   coupon: (code: string) => `Coupon ${code} applied.`,
   noCoupon: 'That coupon is only for your first order.',
-  signIn: 'Sign in to continue. I will wait.',
   address: 'Checking your order and saved address.',
   addressMissing: 'Your delivery address is incomplete. Please fill it in.',
   payment: (total: string) => `Quest complete. You pay ${total}. The payment is yours to make.`,

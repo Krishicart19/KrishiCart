@@ -17,7 +17,7 @@ import type { FlatList as FlatListType, HostInstance, NativeScrollEvent, NativeS
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackButton } from './src/components/BackButton';
 import { AskShop } from './src/components/AskShop';
-import { LanguageProvider, showMessage, translateNow, useLanguage } from './src/i18n/LanguageContext';
+import { LanguageProvider, showMessage, translateNow } from './src/i18n/LanguageContext';
 import { searchable } from './src/i18n/translate';
 import { ProductCard } from './src/components/ProductCard';
 import { sellingPrice } from './src/utils/pricing';
@@ -54,9 +54,8 @@ import { CartItem, Category, Product, ProductImage } from './src/types/catalog';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { SavedProductsProvider, useSavedProducts } from './src/context/SavedProductsContext';
 import { FlyToCartProvider, useFlyToCart } from './src/context/FlyToCartContext';
-import { SignInScreen } from './src/screens/SignInScreen';
-import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
-import { SignUpScreen } from './src/screens/SignUpScreen';
+import { AuthGate } from './src/screens/AuthGate';
+import { LanguageButton } from './src/components/LanguageButton';
 
 type Tab = 'home' | 'categories' | 'orders' | 'profile';
 
@@ -96,10 +95,6 @@ function MainApp() {
   const [error, setError] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<CreateOrderResponse | null>(null);
-  const { isAuthenticated } = useAuth();
-  // Sign in / sign up open over the current screen; a guest who tried to check out continues to checkout once signed in
-  const [authScreen, setAuthScreen] = useState<'signin' | 'signup' | 'forgot' | null>(null);
-  const checkoutAfterSignInRef = useRef(false);
   // The voice assistant, opened from its movable symbol. While it takes the customer through checkout,
   // voiceCheckout is on and what to call when that ends is kept in the ref
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -127,21 +122,6 @@ function MainApp() {
     if (voiceCheckout) closeVoice();
     else setVoiceSmall(true);
   }, [voiceCheckout, closeVoice]);
-
-  // Never listens while the customer signs in by hand; during its own checkout it waits for them instead
-  useEffect(() => {
-    if (authScreen && voiceOpen && !voiceCheckout) closeVoice();
-  }, [authScreen, voiceOpen, voiceCheckout, closeVoice]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    setAuthScreen(null);
-    if (checkoutAfterSignInRef.current) {
-      checkoutAfterSignInRef.current = false;
-      setCartScreenOpen(false);
-      setCheckoutOpen(true);
-    }
-  }, [isAuthenticated]);
 
   // Every product page opened, however it was reached, goes to the front of "Recently viewed"
   const { markViewed } = useSavedProducts();
@@ -203,16 +183,9 @@ function MainApp() {
   // Handle Android back button
   useEffect(() => {
     const handleBackPress = () => {
-      // The voice assistant shrinks first; while sign in covers it, Back leaves sign in and ends it too
-      if (voiceOpen && authScreen) closeVoice();
-      else if (voiceOpen && !voiceSmall) {
+      // The voice assistant shrinks first
+      if (voiceOpen && !voiceSmall) {
         shrinkVoice();
-        return true;
-      }
-      // If sign in / sign up is open, close it
-      if (authScreen) {
-        checkoutAfterSignInRef.current = false;
-        setAuthScreen(null);
         return true;
       }
       // On the home screen this is false, which leaves the app
@@ -223,7 +196,7 @@ function MainApp() {
       const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
       return () => subscription.remove();
     }
-  }, [authScreen, checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText, voiceOpen, voiceSmall, closeVoice, shrinkVoice]);
+  }, [checkoutOpen, cartScreenOpen, selectedProduct, selectedCategory, selectedMainCategory, activeTab, searchText, voiceOpen, voiceSmall, shrinkVoice]);
 
   // Sync app state changes to navigation stack on web
   useEffect(() => {
@@ -373,14 +346,9 @@ function MainApp() {
   }, []);
 
   const openCheckout = useCallback(() => {
-    if (!isAuthenticated) {
-      checkoutAfterSignInRef.current = true;
-      setAuthScreen('signin');
-      return;
-    }
     setCheckoutOpen(true);
     setCartScreenOpen(false);
-  }, [isAuthenticated]);
+  }, []);
 
   const clearCart = useCallback(() => {
     setCart([]);
@@ -648,13 +616,6 @@ function MainApp() {
         </View>
       )}
     </View>
-  ) : !isAuthenticated ? (
-    <SignInRequired
-      title={activeTab === 'orders' ? 'Your orders' : 'Your profile'}
-      message={activeTab === 'orders' ? 'Sign in to see and track your orders.' : 'Sign in to view your account and saved addresses.'}
-      onSignIn={() => setAuthScreen('signin')}
-      onSignUp={() => setAuthScreen('signup')}
-    />
   ) : activeTab === 'orders' ? (
     <OrdersScreen onBack={() => { setActiveTab('home'); }} onReorder={reorder} isAvailable={isProductAvailable} />
   ) : (
@@ -663,12 +624,6 @@ function MainApp() {
       onOpenOrders={() => changeTab('orders')}
     />
   );
-
-  function closeAuth() {
-    checkoutAfterSignInRef.current = false;
-    setAuthScreen(null);
-    if (voiceOpen) closeVoice();
-  }
 
   // What the voice assistant can do; each one shows the matching screen, so the customer can follow along
   const voiceActions = {
@@ -722,23 +677,10 @@ function MainApp() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       {/* Carries the yellow header up behind the phone's status bar on Home and Categories */}
-      {(activeTab === 'home' || activeTab === 'categories') && atTabRoot && !authScreen && !checkoutOpen && !cartScreenOpen && (
+      {(activeTab === 'home' || activeTab === 'categories') && atTabRoot && !checkoutOpen && !cartScreenOpen && (
         <SafeAreaView edges={['top']} pointerEvents="none" style={styles.statusBarHeader} />
       )}
-      {authScreen ? (
-        <View style={{ flex: 1 }}>
-          <View style={styles.authHeader}>
-            <BackButton onPress={closeAuth} label="Close sign in" />
-          </View>
-          {authScreen === 'signin' ? (
-            <SignInScreen onSwitchToSignUp={() => setAuthScreen('signup')} onForgotPassword={() => setAuthScreen('forgot')} />
-          ) : authScreen === 'forgot' ? (
-            <ForgotPasswordScreen onBackToSignIn={() => setAuthScreen('signin')} />
-          ) : (
-            <SignUpScreen onSwitchToSignIn={() => setAuthScreen('signin')} />
-          )}
-        </View>
-      ) : checkoutOpen ? (
+      {checkoutOpen ? (
         <CheckoutScreen
           cart={cart}
           total={cartTotal}
@@ -771,7 +713,7 @@ function MainApp() {
         </FlyToCartProvider>
       )}
       {/* The only way into the Assistant. Not over checkout, where it has nothing to do */}
-      {(!voiceOpen || voiceSmall) && !authScreen && !checkoutOpen && (
+      {(!voiceOpen || voiceSmall) && !checkoutOpen && (
         <AssistantBubble onPress={() => { setVoiceOpen(true); setVoiceSmall(false); }} />
       )}
       {voiceOpen && (
@@ -780,8 +722,6 @@ function MainApp() {
           categories={categories}
           cart={cart}
           productOnScreen={selectedProduct}
-          isAuthenticated={isAuthenticated}
-          hidden={authScreen !== null}
           small={voiceSmall}
           onSmallChange={setVoiceSmall}
           onBack={shrinkVoice}
@@ -1015,23 +955,6 @@ function FirstOrderOfferStrip() {
         <Text style={styles.offerCodeText}>{FIRST_ORDER_COUPON.code}</Text>
       </View>
     </View>
-  );
-}
-
-// Switches between English and Kannada; names the other language, in its own script, so anyone can find it
-function LanguageButton() {
-  const { language, setLanguage } = useLanguage();
-  const next = language === 'en' ? 'kn' : 'en';
-  return (
-    <Pressable
-      onPress={() => setLanguage(next)}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel={next === 'kn' ? 'Change language to Kannada' : 'Change language to English'}
-      style={({ pressed }) => [styles.languageButton, pressed && { opacity: 0.6 }]}
-    >
-      <Text style={styles.languageText}>{next === 'kn' ? 'ಕನ್ನಡ' : 'Eng'}</Text>
-    </Pressable>
   );
 }
 
@@ -2457,7 +2380,7 @@ function NavTabButton({ tab, active, onPress }: { tab: typeof NAV_TABS[number]; 
 }
 
 function AppContent() {
-  const { isLoading } = useAuth();
+  const { isLoading, isAuthenticated } = useAuth();
 
   if (isLoading) {
     return (
@@ -2468,25 +2391,8 @@ function AppContent() {
     );
   }
 
-  // Guests can browse and fill a cart; Orders, Profile and checkout ask them to sign in
-  return <MainApp />;
-}
-
-// Shown on the Orders and Profile tabs to a guest, in place of the screen that needs an account
-function SignInRequired({ title, message, onSignIn, onSignUp }: { title: string; message: string; onSignIn: () => void; onSignUp: () => void }) {
-  return (
-    <View style={[styles.centerContent, styles.signInRequired]}>
-      <Ionicons name="person-circle-outline" size={64} color="#173B2B" />
-      <Text style={[styles.sectionTitle, { marginTop: 12, marginBottom: 0 }]}>{title}</Text>
-      <Text style={[styles.mutedText, { textAlign: 'center' }]}>{message}</Text>
-      <Pressable onPress={onSignIn} style={[styles.checkoutButton, styles.signInRequiredButton]}>
-        <Text style={styles.checkoutText}>Sign in</Text>
-      </Pressable>
-      <Pressable onPress={onSignUp} style={{ marginTop: 14 }}>
-        <Text style={styles.mutedText}>New to KrishiCart? <Text style={{ color: '#173B2B', fontWeight: '700' }}>Create an account</Text></Text>
-      </Pressable>
-    </View>
-  );
+  // Nothing of the shop can be seen without signing in
+  return isAuthenticated ? <MainApp /> : <AuthGate />;
 }
 
 export default function App() {
@@ -2596,8 +2502,6 @@ const styles = StyleSheet.create({
   // No indent, so the pin lines up with the logo above and the search bar's edge below.
   // The 48 cart button leaves 7 below the 34 logo box, so 3 more matches the 10 gap below the pin (2 + 8 to the search bar)
   // Straight below the profile button: the same white and the same width
-  languageButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 10, height: 30, justifyContent: 'center', marginLeft: 'auto', width: 48 },
-  languageText: { color: '#173B2B', fontSize: 13, fontWeight: '700', lineHeight: 18 },
   locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 5 },
   locationIconSlot: { alignItems: 'center', height: 18, justifyContent: 'center', width: 18 },
   locationPin: { alignItems: 'center', borderBottomRightRadius: 0, borderColor: '#000000', borderRadius: 7, borderWidth: 2, height: 13, justifyContent: 'center', transform: [{ rotate: '45deg' }], width: 13 },
@@ -2649,9 +2553,6 @@ const styles = StyleSheet.create({
   headerTitle: { lineHeight: 28, marginBottom: 0 },
   emptyText: { color: '#738078', fontSize: 14, marginTop: 20, textAlign: 'center' },
   centerContent: { alignItems: 'center', justifyContent: 'center' },
-  signInRequired: { flex: 1, paddingHorizontal: 32 },
-  signInRequiredButton: { alignSelf: 'stretch', marginTop: 24 },
-  authHeader: { paddingHorizontal: 16, paddingTop: 8 },
   mutedText: { color: '#738078', fontSize: 14, marginTop: 6 },
   checkoutButton: { alignItems: 'center', backgroundColor: '#173B2B', borderRadius: 12, paddingVertical: 14 },
   checkoutText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },

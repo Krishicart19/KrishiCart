@@ -1,21 +1,41 @@
 import { Request, Response } from 'express';
 import { AuthService, PasswordResetError, ProfileUpdateError } from '../services/auth.service';
+import { LoginCodeSendError } from '../services/loginCode.service';
 import { ReferralService } from '../services/referral.service';
 
 const PASSWORD_MIN_LENGTH = 8;
+
+// The SMS code sent along with a sign-up or sign-in; undefined asks for one to be sent, null is not a code
+function codeFrom(body: { code?: unknown }): string | undefined | null {
+  if (body.code === undefined) return undefined;
+  return typeof body.code === 'string' && /^\d{6}$/.test(body.code.trim()) ? body.code.trim() : null;
+}
+const CODE_SENT = { codeRequired: true, message: 'A 6-digit code has been sent by SMS.' };
+const NOT_A_CODE = { error: 'Enter the 6-digit code from the SMS' };
 
 export const AuthController = {
   async signUp(req: Request, res: Response): Promise<void> {
     try {
       const { fullName, email, mobileNumber, password, pinCode, address, referralCode } = req.body;
+      const code = codeFrom(req.body);
 
       if (!fullName || !email || !mobileNumber || !password || !pinCode || !address) {
         res.status(400).json({ error: 'All fields are required' });
         return;
       }
 
+      if (typeof mobileNumber !== 'string' || !/^\d{10}$/.test(mobileNumber)) {
+        res.status(400).json({ error: 'Mobile number must be 10 digits' });
+        return;
+      }
+
       if (password.length < PASSWORD_MIN_LENGTH) {
         res.status(400).json({ error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters` });
+        return;
+      }
+
+      if (code === null) {
+        res.status(400).json(NOT_A_CODE);
         return;
       }
 
@@ -26,29 +46,36 @@ export const AuthController = {
         password,
         pinCode,
         address,
-      }, typeof referralCode === 'string' && referralCode.trim() ? referralCode : undefined);
+      }, typeof referralCode === 'string' && referralCode.trim() ? referralCode : undefined, code);
 
-      res.status(201).json(result);
+      if (result) res.status(201).json(result);
+      else res.status(202).json(CODE_SENT);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Sign up failed';
-      res.status(400).json({ error: message });
+      res.status(error instanceof LoginCodeSendError ? 503 : 400).json({ error: message });
     }
   },
 
   async signIn(req: Request, res: Response): Promise<void> {
     try {
       const { mobileNumber, password } = req.body;
+      const code = codeFrom(req.body);
 
       if (!mobileNumber || !password) {
         res.status(400).json({ error: 'Mobile number and password are required' });
         return;
       }
+      if (code === null) {
+        res.status(400).json(NOT_A_CODE);
+        return;
+      }
 
-      const result = await AuthService.signIn({ mobileNumber, password });
-      res.json(result);
+      const result = await AuthService.signIn({ mobileNumber, password }, code);
+      if (result) res.json(result);
+      else res.status(202).json(CODE_SENT);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Sign in failed';
-      res.status(401).json({ error: message });
+      res.status(error instanceof LoginCodeSendError ? 503 : 401).json({ error: message });
     }
   },
 
@@ -86,7 +113,7 @@ export const AuthController = {
   async updateProfile(req: Request, res: Response): Promise<void> {
     try {
       const userId = (req as any).userId;
-      const { fullName, mobileNumber, pinCode, address, password, currentPassword } = req.body;
+      const { fullName, pinCode, address, password, currentPassword } = req.body;
 
       if (password && password.length < PASSWORD_MIN_LENGTH) {
         res.status(400).json({ error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters` });
@@ -95,7 +122,6 @@ export const AuthController = {
 
       const result = await AuthService.updateProfile(userId, {
         fullName,
-        mobileNumber,
         pinCode,
         address,
         password,

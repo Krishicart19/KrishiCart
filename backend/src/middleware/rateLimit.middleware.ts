@@ -1,5 +1,6 @@
 import { Request } from 'express';
 import rateLimit from 'express-rate-limit';
+import { otpRequired } from '../services/auth.service';
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 // The automated tests send many requests from one address in seconds; limits apply everywhere else
@@ -29,9 +30,23 @@ const attemptsPerIp = (limit: number, windowMs: number) =>
     message: { error: 'Too many requests. Please wait a while and try again.' },
   });
 
-export const customerSignInLimiter = [attemptsPerIp(30, FIFTEEN_MINUTES), failedAttemptsPerAccount('mobileNumber', 'customer')];
+// Caps the paid SMS codes that sign-in and sign-up send to one number. Only requests that really sent one count, so wrong
+// passwords from someone else can't use up a customer's codes
+const loginCodesPerNumber = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  limit: 4,
+  skipFailedRequests: true,
+  skip: (req: Request) => skip() || !otpRequired() || req.body?.code !== undefined,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => `login-code:${String(req.body?.mobileNumber ?? '').trim()}`,
+  message: { error: 'Too many code requests for this number. Please wait 15 minutes and try again.' },
+});
+
+// Signing in takes two requests: one for the code and one with it
+export const customerSignInLimiter = [attemptsPerIp(60, FIFTEEN_MINUTES), failedAttemptsPerAccount('mobileNumber', 'customer'), loginCodesPerNumber];
 export const adminLoginLimiter = [attemptsPerIp(20, FIFTEEN_MINUTES), failedAttemptsPerAccount('email', 'admin')];
-export const signUpLimiter = attemptsPerIp(10, 60 * 60 * 1000);
+export const signUpLimiter = [attemptsPerIp(30, 60 * 60 * 1000), loginCodesPerNumber];
 // Each code request sends a paid SMS, so both one number and one IP address are capped
 const codeRequestsPerNumber = rateLimit({
   windowMs: FIFTEEN_MINUTES,
