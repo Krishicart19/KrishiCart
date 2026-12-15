@@ -351,7 +351,7 @@ function EmptyCart({ onBrowse }: { onBrowse: () => void }) {
       </Animated.View>
       <Animated.View style={[styles.emptyShadow, { transform: [{ scaleX: float.interpolate({ inputRange: [0, 1], outputRange: [1, 0.75] }) }], opacity: float.interpolate({ inputRange: [0, 1], outputRange: [0.18, 0.08] }) }]} />
       <Text style={styles.emptyTitle}>Your cart is empty</Text>
-      <Text style={styles.emptyText}>Looks like you haven't added anything yet. Browse farm and building supplies to get started.</Text>
+      <Text style={styles.emptyText}>Looks like you haven't added anything yet. Browse building and home supplies to get started.</Text>
       <Pressable onPress={onBrowse} style={({ pressed }) => [styles.browseButton, pressed && { opacity: 0.85 }]}>
         <Text style={styles.browseText}>Start shopping</Text>
       </Pressable>

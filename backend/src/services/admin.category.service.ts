@@ -12,7 +12,7 @@ export interface CreateCategoryData {
 
 export const AdminCategoryService = {
   async findAll() {
-    return categoryRepository().find({ order: { name: 'ASC' } });
+    return categoryRepository().find({ order: { sortOrder: 'ASC', name: 'ASC' } });
   },
 
   async findById(id: string): Promise<Category | null> {
@@ -30,7 +30,13 @@ export const AdminCategoryService = {
       throw new Error('Category ID already exists');
     }
 
-    const category = repo.create(data);
+    // A new category goes after the others at its level
+    const last = await repo
+      .createQueryBuilder('c')
+      .select('MAX(c.sort_order)', 'max')
+      .where(data.parentId ? 'c.parent_id = :parentId' : 'c.parent_id IS NULL', { parentId: data.parentId })
+      .getRawOne<{ max: number | null }>();
+    const category = repo.create({ ...data, sortOrder: (last?.max ?? 0) + 1 });
     return repo.save(category);
   },
 

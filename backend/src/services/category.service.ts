@@ -5,7 +5,7 @@ const categoryRepository = () => AppDataSource.getRepository(Category);
 
 export const CategoryService = {
   async findAll(): Promise<Category[]> {
-    return categoryRepository().find({ order: { name: 'ASC' } });
+    return categoryRepository().find({ order: { sortOrder: 'ASC', name: 'ASC' } });
   },
 
   async findById(id: string): Promise<Category | null> {

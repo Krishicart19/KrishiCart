@@ -18,5 +18,5 @@ export function creditUsableFor(balance: number, amount: number): number {
 
 // What a customer sends to a friend, ready for WhatsApp or SMS
 export function referralShareMessage(code: string): string {
-  return `Join me on KrishiCart for fresh farm products delivered to your door! Sign up with my code ${code} and get ₹${50 + REFERRAL.friendBonus} off your first order (on orders of ₹${REFERRAL.minItemsTotal}+).`;
+  return `Join me on KrishiCart for building & home supplies delivered to your door! Sign up with my code ${code} and get ₹${50 + REFERRAL.friendBonus} off your first order (on orders of ₹${REFERRAL.minItemsTotal}+).`;
 }

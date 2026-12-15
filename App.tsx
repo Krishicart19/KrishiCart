@@ -38,6 +38,7 @@ import { PromoTicker } from './src/components/PromoTicker';
 import { AssistantBubble } from './src/components/AssistantBubble';
 import { CheckoutOutcome, CheckoutStep, VoiceSystem } from './src/components/VoiceSystem';
 import { SplashIntro } from './src/components/SplashIntro';
+import { HOME_SECTIONS } from './src/config/homeSections';
 import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
 import { deliveryFeeFor } from './src/config/delivery';
 import { FIRST_ORDER_COUPON, firstOrderDiscountFor } from './src/config/coupons';
@@ -838,7 +839,7 @@ function SubcategorySidebar({ items, productCounts, selectedId, onSelect }: { it
                 ? <Image source={{ uri: category.imageUrl }} style={styles.categoryImage} resizeMode="cover" />
                 : <Text style={styles.sidebarEmoji}>{category.icon}</Text>}
             </View>
-            <Text numberOfLines={2} style={[styles.sidebarText, active && styles.sidebarTextActive]}>{category.name}</Text>
+            <Text numberOfLines={3} style={[styles.sidebarText, active && styles.sidebarTextActive]}>{category.name}</Text>
           </Pressable>
         );
       })}
@@ -1039,7 +1040,7 @@ function SearchIcon() {
   );
 }
 
-const SEARCH_HINTS = ['Search cement', 'Search seeds', 'Search pump', 'Search paint', 'Search pipe', 'Search LED'];
+const SEARCH_HINTS = ['Search cement', 'Search tiles', 'Search tank', 'Search paint', 'Search pipe', 'Search LED'];
 const SEARCH_HINT_MS = 2500;
 
 // The search box on Home and Categories, whose hint keeps changing to another thing to search for while it is empty
@@ -1097,7 +1098,8 @@ function CategoryGrid({ items, onPress }: { items: Category[]; onPress: (categor
                   ? <Image source={{ uri: item.imageUrl }} style={styles.categoryImage} resizeMode="cover" />
                   : <Text style={styles.categoryEmoji}>{item.icon}</Text>}
               </View>
-              <Text numberOfLines={2} ellipsizeMode="tail" adjustsFontSizeToFit minimumFontScale={0.7} style={styles.categoryCardTitle}>{item.name}</Text>
+              {/* One size for every name; long ones wrap onto up to three lines instead of shrinking */}
+              <Text numberOfLines={3} ellipsizeMode="tail" style={styles.categoryCardTitle}>{item.name}</Text>
             </Pressable>
           ))}
         </View>
@@ -1191,14 +1193,18 @@ function CategoriesScreen({ mode, covered, onHeaderHeight, cart, onOpenProfile, 
   const visibleSections = mainCategories
     .map((main) => ({ main, subcategories: subcategoriesOf(main.id).filter(nameMatches) }))
     .filter((section) => section.subcategories.length > 0);
+  // Home shows only the headed sections from homeSections.ts, tiles under their front-page names; the database's own
+  // main categories are not listed there (they stay on the Categories page)
+  const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const homeSections = HOME_SECTIONS.map((section) => ({
+    key: `home-${section.title}`,
+    title: section.title,
+    items: section.tiles.flatMap((tile) => {
+      const category = categoryById.get(tile.categoryId);
+      return category ? [{ ...category, name: tile.name }] : [];
+    }),
+  })).filter((section) => section.items.length > 0);
   const hasVisibleCategories = mode === 'home' ? visibleMainCategories.length > 0 : visibleSections.length > 0;
-
-  // A main category with subcategories opens straight onto its first one, with the subcategory column alongside for
-  // switching; one without subcategories opens its products
-  const openMain = (category: Category) => {
-    const [firstSubcategory] = subcategoriesOf(category.id);
-    onOpenCategory(firstSubcategory?.id ?? category.id);
-  };
 
   const getQuantity = (productId: string) => {
     const cartItem = cart.find((item) => item.id === productId);
@@ -1248,11 +1254,12 @@ function CategoriesScreen({ mode, covered, onHeaderHeight, cart, onOpenProfile, 
           </View>
         )}
 
-        {!searchingProducts && mode === 'home' && visibleMainCategories.length > 0 && (
-          <View style={styles.categorySection}>
-            <CategoryGrid items={visibleMainCategories} onPress={openMain} />
+        {!searchingProducts && mode === 'home' && homeSections.map((section) => (
+          <View key={section.key} style={styles.categorySection}>
+            <Text style={[styles.sectionTitle, styles.categorySectionTitle]}>{section.title}</Text>
+            <CategoryGrid items={section.items} onPress={(category) => onOpenCategory(category.id)} />
           </View>
-        )}
+        ))}
 
         {!searchingProducts && mode === 'home' && (
           <>
@@ -2545,7 +2552,8 @@ const styles = StyleSheet.create({
   categoryIconCircle: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#F8FBFE', borderColor: '#E2E5EA', borderRadius: 18, borderWidth: 1, justifyContent: 'center', overflow: 'hidden', width: '100%' },
   categoryImage: { height: '100%', width: '100%' },
   categoryEmoji: { fontSize: 40 },
-  categoryCardTitle: { color: '#173B2B', flexShrink: 1, fontSize: 12, fontWeight: '600', lineHeight: 16, marginTop: 4, textAlign: 'center', width: '100%', includeFontPadding: false },
+  // Same size on every tile; room for three lines keeps all rows the same height under the same-size icon squares
+  categoryCardTitle: { color: '#173B2B', fontSize: 11, fontWeight: '600', lineHeight: 14, marginTop: 5, minHeight: 42, textAlign: 'center', width: '100%', includeFontPadding: false },
   unit: { color: PRODUCT_DULL, fontSize: 13, marginTop: 3 },
   // A circle in the logo box's soft yellow, sitting a little higher than the logo
   profileButton: { alignItems: 'center', backgroundColor: LOGO_YELLOW, borderRadius: 16, height: 32, justifyContent: 'center', marginTop: -10, width: 32 },
@@ -2616,7 +2624,8 @@ const styles = StyleSheet.create({
   sidebarItemEmpty: { opacity: 0.5 },
   sidebarHighlight: { backgroundColor: '#FFFFFF', borderBottomLeftRadius: 18, borderTopLeftRadius: 18, boxShadow: '-3px 2px 10px rgba(23, 59, 43, 0.08)', left: 6, position: 'absolute', right: 0 },
   sidebarHighlightBar: { backgroundColor: '#FFC107', borderRadius: 2, bottom: 0, position: 'absolute', right: 0, top: 0, width: 4 },
-  sidebarText: { color: '#5C6B63', fontSize: 12, lineHeight: 16, marginTop: 6, textAlign: 'center' },
+  // Same size as the category tiles' names; three lines fit the longest names without cutting them off
+  sidebarText: { color: '#5C6B63', fontSize: 11, lineHeight: 14, marginTop: 6, textAlign: 'center' },
   sidebarTextActive: { color: '#173B2B', fontWeight: '400' },
   sidebarProductList: { paddingLeft: 6 },
   sidebarProductRow: { justifyContent: 'space-between' },

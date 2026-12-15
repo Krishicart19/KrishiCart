@@ -18,6 +18,10 @@ export class Category {
   @Column({ name: 'parent_id', type: 'varchar', length: 50, nullable: true })
   parentId: string | null;
 
+  // The shop's own listing order (main categories among themselves, subcategories within their main); ties go A to Z
+  @Column({ name: 'sort_order', type: 'int', default: 0 })
+  sortOrder: number;
+
   @OneToMany(() => Product, (product) => product.category)
   products: Product[];
 }

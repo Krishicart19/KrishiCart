@@ -33,6 +33,11 @@ import { CreateReviews1726600000016 } from '../migrations/1726600000016-CreateRe
 import { AddOrderCoupon1726600000017 } from '../migrations/1726600000017-AddOrderCoupon';
 import { AddReferrals1726600000018 } from '../migrations/1726600000018-AddReferrals';
 import { CreateLoginCodes1726600000019 } from '../migrations/1726600000019-CreateLoginCodes';
+import { AddCctvAndAppliances1726600000020 } from '../migrations/1726600000020-AddCctvAndAppliances';
+import { AddKitchenSinks1726600000021 } from '../migrations/1726600000021-AddKitchenSinks';
+import { NewCategoryTree1726600000022 } from '../migrations/1726600000022-NewCategoryTree';
+import { AddCategorySortOrder1726600000023 } from '../migrations/1726600000023-AddCategorySortOrder';
+import { ReplaceFarmAds1726600000024 } from '../migrations/1726600000024-ReplaceFarmAds';
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
@@ -44,7 +49,7 @@ export const AppDataSource = new DataSource({
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
   entities: [Category, Product, CartItem, User, Admin, ProductImage, Order, OrderItem, Promotion, PasswordReset, Review, LoginCode],
-  migrations: [CreateTables1726600000000, SeedData1726600000001, CreateUsersTable1726600000002, CreateAdminTables1726600000003, AddDiscountColumn1726600000004, AddImageUrlColumns1726600000005, AddSizesColumn1726600000006, CreateOrdersTables1726600000007, AddCategoryParent1726600000008, CreatePromotions1726600000009, AddBottomAdTiles1726600000010, AddMoreAdTiles1726600000011, AddOfferTiles1726600000012, UniqueMobileNumber1726600000013, AddTokenVersion1726600000014, CreatePasswordResets1726600000015, CreateReviews1726600000016, AddOrderCoupon1726600000017, AddReferrals1726600000018, CreateLoginCodes1726600000019],
+  migrations: [CreateTables1726600000000, SeedData1726600000001, CreateUsersTable1726600000002, CreateAdminTables1726600000003, AddDiscountColumn1726600000004, AddImageUrlColumns1726600000005, AddSizesColumn1726600000006, CreateOrdersTables1726600000007, AddCategoryParent1726600000008, CreatePromotions1726600000009, AddBottomAdTiles1726600000010, AddMoreAdTiles1726600000011, AddOfferTiles1726600000012, UniqueMobileNumber1726600000013, AddTokenVersion1726600000014, CreatePasswordResets1726600000015, CreateReviews1726600000016, AddOrderCoupon1726600000017, AddReferrals1726600000018, CreateLoginCodes1726600000019, AddCctvAndAppliances1726600000020, AddKitchenSinks1726600000021, NewCategoryTree1726600000022, AddCategorySortOrder1726600000023, ReplaceFarmAds1726600000024],
   migrationsTableName: 'typeorm_migrations',
 });
 

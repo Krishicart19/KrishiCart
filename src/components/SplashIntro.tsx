@@ -89,7 +89,7 @@ export function SplashIntro({ onDone }: { onDone: () => void }) {
           ))}
         </View>
 
-        <Animated.Text style={[styles.tagline, { maxWidth: width * 0.88 }, rise(TAGLINE)]}>{t('Farm & building supplies, delivered')}</Animated.Text>
+        <Animated.Text style={[styles.tagline, { maxWidth: width * 0.88 }, rise(TAGLINE)]}>{t('Building & home supplies, delivered')}</Animated.Text>
 
         {/* Right under the tagline */}
         <Animated.View style={[styles.placePill, rise(PLACE)]}>

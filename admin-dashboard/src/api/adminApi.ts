@@ -220,9 +220,14 @@ export const adminApi = {
   },
 
   // Categories
+  // The server sends them in the shop's order (main categories among themselves, subcategories within their main);
+  // listed here as each main category followed by its own subcategories
   async getCategories() {
     const { data } = await api.get<Category[]>('/categories');
-    return data;
+    const mains = data.filter((category) => !category.parentId);
+    const tree = mains.flatMap((main) => [main, ...data.filter((category) => category.parentId === main.id)]);
+    // Anything whose main category is missing still shows, at the end
+    return [...tree, ...data.filter((category) => !tree.includes(category))];
   },
 
   async getCategory(id: string) {
