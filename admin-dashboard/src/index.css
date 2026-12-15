@@ -1,46 +1,76 @@
 @import "tailwindcss";
 
+/* KrishiCart admin: the shop's dark green and yellow, on a soft warm grey */
 :root {
   --color-primary: #173B2B;
-  --color-primary-light: #2E7D32;
-  --color-accent: #d38525;
-  --color-background: #F8F5F0;
+  --color-primary-light: #1F5A3D;
+  --color-accent: #FFD60A;
+  --color-background: #F5F6F3;
 }
 
 body {
   margin: 0;
-  font-family: 'Times New Roman', Times, serif;
-  background-color: #f3f4f6;
+  /* Modern sans-serif from the device: Segoe UI on Windows, San Francisco on Apple, Roboto on Android */
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--color-background);
+  color: #1F2A24;
+  -webkit-font-smoothing: antialiased;
 }
 
 #root {
   min-height: 100vh;
 }
 
-.btn-primary {
-  @apply bg-[#173B2B] text-white px-4 py-2 rounded-lg hover:bg-[#2E7D32] transition-colors font-medium;
-}
+/* Shared pieces live in the components layer, so a page can still adjust them with utility classes (e.g. md:w-48, pl-10) */
+@layer components {
+  /* Buttons: one clear main action per screen (green), quieter ones in white, red only for deleting */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-[#173B2B] text-white px-4 h-10 rounded-xl hover:bg-[#1F5A3D] active:scale-[0.98] transition font-semibold text-sm shadow-sm disabled:opacity-50 disabled:pointer-events-none;
+  }
 
-.btn-secondary {
-  @apply bg-gray-200 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-300 transition-colors font-medium;
-}
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 bg-white text-gray-800 px-4 h-10 rounded-xl border border-gray-200 hover:bg-gray-50 hover:border-gray-300 active:scale-[0.98] transition font-semibold text-sm disabled:opacity-50 disabled:pointer-events-none;
+  }
 
-.btn-danger {
-  @apply bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors font-medium;
-}
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 bg-red-600 text-white px-4 h-10 rounded-xl hover:bg-red-700 active:scale-[0.98] transition font-semibold text-sm disabled:opacity-50 disabled:pointer-events-none;
+  }
 
-.input-field {
-  @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#173B2B] focus:border-transparent;
-}
+  .input-field {
+    @apply w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 transition focus:outline-none focus:ring-4 focus:ring-[#173B2B]/10 focus:border-[#173B2B];
+  }
 
-.card {
-  @apply bg-white rounded-xl shadow-sm p-6;
-}
+  select.input-field {
+    @apply pr-9;
+  }
 
-.sidebar-link {
-  @apply flex items-center gap-3 px-4 py-3 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors;
-}
+  .card {
+    @apply bg-white rounded-2xl border border-gray-200/80 p-6 shadow-[0_1px_2px_rgba(16,24,20,0.04)];
+  }
 
-.sidebar-link.active {
-  @apply bg-[#173B2B] text-white hover:bg-[#2E7D32];
+  /* Page heading row used at the top of every page */
+  .page-title {
+    @apply text-2xl font-bold tracking-tight text-gray-900;
+  }
+
+  .page-subtitle {
+    @apply text-sm text-gray-500 mt-1;
+  }
+
+  .sidebar-link {
+    @apply flex items-center gap-3 px-3 h-10 text-sm font-medium text-gray-600 rounded-xl transition-colors hover:bg-gray-100 hover:text-gray-900;
+  }
+
+  .sidebar-link.active {
+    @apply bg-[#173B2B] text-white hover:bg-[#173B2B] hover:text-white shadow-sm;
+  }
+
+  /* Tables: quiet header, roomy rows that light up under the pointer */
+  table thead th {
+    @apply text-xs font-semibold uppercase tracking-wide text-gray-500;
+  }
+
+  table tbody tr {
+    @apply transition-colors hover:bg-gray-50/80;
+  }
 }

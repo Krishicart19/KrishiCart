@@ -169,8 +169,8 @@ export function Promotions() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Promotions</h1>
-        <p className="text-gray-500">Manage the running note, sliding ads and ad tiles on the app's Home screen. Changes show in the app the next time Home loads.</p>
+        <h1 className="page-title">Promotions</h1>
+        <p className="page-subtitle">Manage the running note, sliding ads and ad tiles on the app's Home screen. Changes show in the app the next time Home loads.</p>
       </div>
 
       <div className="space-y-6">

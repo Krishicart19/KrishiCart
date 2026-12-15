@@ -76,8 +76,8 @@ export function Admins() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Admins</h1>
-        <p className="text-gray-500">Add people who can manage the store from this dashboard</p>
+        <h1 className="page-title">Admins</h1>
+        <p className="page-subtitle">Add people who can manage the store from this dashboard</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">

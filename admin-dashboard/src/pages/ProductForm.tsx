@@ -261,7 +261,7 @@ export function ProductForm() {
           <ArrowLeftIcon className="w-4 h-4" />
           Back to Products
         </Link>
-        <h1 className="text-2xl font-bold text-gray-900">
+        <h1 className="page-title">
           {isEdit ? 'Edit Product' : 'Add New Product'}
         </h1>
       </div>
@@ -394,10 +394,15 @@ export function ProductForm() {
               required
             >
               <option value="">Select category</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.icon} {cat.name}
-                </option>
+              {/* Products go into a group under one of the headings, listed in the shop's order */}
+              {categories.filter((cat) => !cat.parentId && cat.id !== 'all').map((main) => (
+                <optgroup key={main.id} label={main.name}>
+                  {categories.filter((cat) => cat.parentId === main.id).map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.icon} {cat.name}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>

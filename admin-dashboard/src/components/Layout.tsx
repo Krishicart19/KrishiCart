@@ -1,16 +1,29 @@
-import { Outlet, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
+import { Bars3Icon } from '@heroicons/react/24/outline';
 import { useAuth } from '../context/useAuth';
+import { adminApi, awaitingPayment } from '../api/adminApi';
 import { Sidebar } from './Sidebar';
 
 export function Layout() {
   const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  // UPI orders whose money isn't confirmed yet (same rule as the Orders page); shown on the Orders menu item
+  const [paymentsToCheck, setPaymentsToCheck] = useState(0);
+
+  // Refreshed on every page change, so checking a payment on Orders updates the count soon after
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    adminApi.getOrders().then((orders) => setPaymentsToCheck(orders.filter(awaitingPayment).length)).catch(() => {});
+  }, [isAuthenticated, location.pathname]);
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-[#173B2B] border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="mt-4 text-gray-600">Loading...</p>
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#173B2B] border-t-transparent"></div>
+          <p className="mt-4 text-sm text-gray-500">Loading…</p>
         </div>
       </div>
     );
@@ -21,11 +34,26 @@ export function Layout() {
   }
 
   return (
-    <div className="min-h-screen flex">
-      <Sidebar />
-      <main className="flex-1 p-8 overflow-auto">
-        <Outlet />
-      </main>
+    <div className="flex min-h-screen">
+      <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} paymentsToCheck={paymentsToCheck} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Phone and tablet only: a top bar with the menu button */}
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-gray-200/80 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
+          <button onClick={() => setMenuOpen(true)} className="rounded-lg p-2 text-gray-700 hover:bg-gray-100" aria-label="Open menu">
+            <Bars3Icon className="h-6 w-6" />
+          </button>
+          <p className="text-base font-extrabold tracking-tight">
+            <span className="text-[#173B2B]">Krishi</span><span className="text-[#1B7F3A]">Cart</span>
+            <span className="ml-2 text-sm font-medium text-gray-400">admin</span>
+          </p>
+          {paymentsToCheck > 0 && (
+            <span className="ml-auto rounded-full bg-[#FFD60A] px-2.5 py-1 text-xs font-bold text-[#173B2B]">{paymentsToCheck} to check</span>
+          )}
+        </header>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

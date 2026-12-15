@@ -4,117 +4,143 @@ import { PlusIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { adminApi } from '../api/adminApi';
 import type { Category } from '../api/adminApi';
 
+// Each main category (heading) with its subcategories under it, in the shop's order, as the app shows them
 export function Categories() {
   const [categories, setCategories] = useState<Category[]>([]);
-  const [stats, setStats] = useState<any>(null);
+  const [productCounts, setProductCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([
-      adminApi.getCategories(),
-      adminApi.getCategoryStats(),
-    ])
+    Promise.all([adminApi.getCategories(), adminApi.getCategoryStats()])
       .then(([cats, statsData]) => {
         setCategories(cats);
-        setStats(statsData);
+        const counts: Record<string, number> = {};
+        for (const row of statsData?.categoriesWithProducts ?? []) counts[row.id] = Number(row.productCount) || 0;
+        setProductCounts(counts);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);
 
-  const handleDelete = async (id: string) => {
-    const productCount = stats?.categoriesWithProducts?.find((c: any) => c.id === id)?.productCount || 0;
+  const countOf = (id: string) => productCounts[id] ?? 0;
+  const mains = categories.filter((category) => !category.parentId && category.id !== 'all');
+  const subcategoriesOf = (mainId: string) => categories.filter((category) => category.parentId === mainId);
 
+  const handleDelete = async (category: Category) => {
+    const productCount = countOf(category.id);
     if (productCount > 0) {
-      alert(`Cannot delete category with ${productCount} products. Move or delete products first.`);
+      alert(`"${category.name}" still has ${productCount} product${productCount === 1 ? '' : 's'}. Move or delete them first.`);
       return;
     }
-
-    if (!confirm('Are you sure you want to delete this category?')) return;
+    if (subcategoriesOf(category.id).length > 0) {
+      alert(`"${category.name}" still has subcategories. Move or delete them first.`);
+      return;
+    }
+    if (!confirm(`Delete "${category.name}"?`)) return;
 
     try {
-      await adminApi.deleteCategory(id);
-      setCategories(categories.filter(c => c.id !== id));
+      await adminApi.deleteCategory(category.id);
+      setCategories(categories.filter((c) => c.id !== category.id));
     } catch (error: any) {
       alert(error.response?.data?.error || 'Failed to delete category');
     }
   };
 
-  const getProductCount = (categoryId: string) => {
-    return stats?.categoriesWithProducts?.find((c: any) => c.id === categoryId)?.productCount || 0;
-  };
+  const actions = (category: Category) => (
+    <div className="flex items-center gap-1">
+      <Link
+        to={`/categories/${category.id}/edit`}
+        title="Edit"
+        aria-label={`Edit ${category.name}`}
+        className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-[#173B2B]"
+      >
+        <PencilIcon className="h-4 w-4" />
+      </Link>
+      <button
+        onClick={() => handleDelete(category)}
+        title="Delete"
+        aria-label={`Delete ${category.name}`}
+        className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600"
+      >
+        <TrashIcon className="h-4 w-4" />
+      </button>
+    </div>
+  );
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Categories</h1>
-          <p className="text-gray-500">Organize your products into categories</p>
+          <h1 className="page-title">Categories</h1>
+          <p className="page-subtitle">The headings on the app and the groups under each, in the order customers see them</p>
         </div>
-        <Link to="/categories/new" className="btn-primary flex items-center gap-2">
-          <PlusIcon className="w-5 h-5" />
-          Add Category
+        <Link to="/categories/new" className="btn-primary self-start sm:self-auto">
+          <PlusIcon className="h-5 w-5" />
+          Add category
         </Link>
       </div>
 
-      <div className="card">
-        {loading ? (
-          <div className="flex items-center justify-center h-32">
-            <div className="w-8 h-8 border-4 border-[#173B2B] border-t-transparent rounded-full animate-spin"></div>
-          </div>
-        ) : categories.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-gray-500">No categories found</p>
-            <Link to="/categories/new" className="text-[#173B2B] hover:underline mt-2 inline-block">
-              Add your first category
-            </Link>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {categories.map((category) => (
-              <div
-                key={category.id}
-                className="border border-gray-200 rounded-xl p-4 hover:border-[#173B2B] transition-colors"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center text-2xl">
-                      {category.icon || '📦'}
-                    </div>
-                    <div>
-                      <h3 className="font-medium text-gray-900">{category.name}</h3>
-                      <p className="text-xs text-gray-500">
-                        {category.parentId
-                          ? `Under ${categories.find((c) => c.id === category.parentId)?.name || category.parentId}`
-                          : 'Main category'}
-                      </p>
-                      <p className="text-sm text-gray-500">
-                        {getProductCount(category.id)} products
-                      </p>
-                    </div>
+      {loading ? (
+        <div className="flex h-32 items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#173B2B] border-t-transparent"></div>
+        </div>
+      ) : mains.length === 0 ? (
+        <div className="card py-12 text-center">
+          <p className="text-gray-500">No categories yet</p>
+          <Link to="/categories/new" className="mt-2 inline-block font-semibold text-[#1B7F3A] hover:underline">Add your first category</Link>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {mains.map((main, index) => {
+            const subcategories = subcategoriesOf(main.id);
+            const total = subcategories.reduce((sum, sub) => sum + countOf(sub.id), countOf(main.id));
+            return (
+              <section key={main.id} className="card p-0">
+                <div className="flex items-center gap-4 border-b border-gray-100 px-5 py-4">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FFF6CC] text-2xl">{main.icon || '📦'}</div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">Heading {index + 1}</p>
+                    <h2 className="truncate text-lg font-bold text-gray-900">{main.name}</h2>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Link
-                      to={`/categories/${category.id}/edit`}
-                      className="p-2 text-gray-400 hover:text-[#173B2B] hover:bg-gray-100 rounded-lg"
-                    >
-                      <PencilIcon className="w-4 h-4" />
-                    </Link>
-                    <button
-                      onClick={() => handleDelete(category.id)}
-                      className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
-                      disabled={getProductCount(category.id) > 0}
-                    >
-                      <TrashIcon className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <p className="hidden text-sm text-gray-500 sm:block">
+                    {subcategories.length} group{subcategories.length === 1 ? '' : 's'} · {total} product{total === 1 ? '' : 's'}
+                  </p>
+                  {actions(main)}
                 </div>
-                <p className="text-xs text-gray-400 mt-3">ID: {category.id}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+
+                {subcategories.length === 0 ? (
+                  <p className="px-5 py-4 text-sm text-gray-500">No groups under this heading yet.</p>
+                ) : (
+                  <ul className="grid gap-px bg-gray-100 sm:grid-cols-2 xl:grid-cols-3">
+                    {subcategories.map((sub) => {
+                      const count = countOf(sub.id);
+                      return (
+                        <li key={sub.id} className="flex items-center gap-3 bg-white px-5 py-3.5">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-50 text-xl">{sub.icon || '📦'}</div>
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 text-sm font-semibold leading-5 text-gray-900" title={sub.name}>{sub.name}</p>
+                            {count === 0 ? (
+                              <Link to="/products/new" className="text-xs font-medium text-amber-700 hover:underline">Empty · add a product</Link>
+                            ) : (
+                              <p className="text-xs text-gray-500">{count} product{count === 1 ? '' : 's'}</p>
+                            )}
+                          </div>
+                          {actions(sub)}
+                        </li>
+                      );
+                    })}
+                    {/* Fills the last row so the grid lines stay even */}
+                    {Array.from({ length: (3 - (subcategories.length % 3)) % 3 }, (_, i) => (
+                      <li key={`filler-${i}`} className="hidden bg-white xl:block" />
+                    ))}
+                    {subcategories.length % 2 === 1 && <li className="hidden bg-white sm:block xl:hidden" />}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

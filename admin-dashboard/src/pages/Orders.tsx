@@ -6,7 +6,8 @@ import {
   MagnifyingGlassIcon,
   XCircleIcon,
 } from '@heroicons/react/24/outline';
-import { adminApi } from '../api/adminApi';
+import { useSearchParams } from 'react-router-dom';
+import { adminApi, awaitingPayment } from '../api/adminApi';
 import type { Order, OrderStats, OrderStatus } from '../api/adminApi';
 
 const rupees = (amount: number | string) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -39,9 +40,6 @@ const NEXT_STEP: Partial<Record<OrderStatus, { status: OrderStatus; label: strin
 
 type Filter = 'all' | 'payment' | 'active' | 'delivered' | 'cancelled';
 
-// A UPI order whose money hasn't been confirmed yet; the customer may or may not have tapped "I've paid"
-const awaitingPayment = (order: Order) =>
-  order.paymentMethod === 'UPI' && order.paymentStatus !== 'verified' && order.orderStatus !== 'cancelled';
 const isActive = (order: Order) => ['placed', 'confirmed', 'processing', 'shipped'].includes(order.orderStatus);
 
 const FILTERS: { key: Filter; label: string; matches: (order: Order) => boolean }[] = [
@@ -56,7 +54,12 @@ export function Orders() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<OrderStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<Filter>('all');
+  // A link such as /orders?filter=payment (from the Dashboard) opens with that filter chosen
+  const [searchParams] = useSearchParams();
+  const [filter, setFilter] = useState<Filter>(() => {
+    const asked = searchParams.get('filter');
+    return FILTERS.some((item) => item.key === asked) ? (asked as Filter) : 'all';
+  });
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<number | null>(null);
   // The order an action is running on, so its buttons can show progress and not be pressed twice
@@ -129,8 +132,8 @@ export function Orders() {
     <div>
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Orders</h1>
-          <p className="text-gray-500">Confirm UPI payments and move each order from placed to delivered.</p>
+          <h1 className="page-title">Orders</h1>
+          <p className="page-subtitle">Confirm UPI payments and move each order from placed to delivered.</p>
         </div>
         <button onClick={refresh} className="btn-secondary flex items-center gap-2 shrink-0" disabled={loading}>
           <ArrowPathIcon className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />

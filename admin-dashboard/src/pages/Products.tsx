@@ -108,24 +108,24 @@ export function Products() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Products</h1>
-          <p className="text-gray-500">Manage your product inventory</p>
+          <h1 className="page-title">Products</h1>
+          <p className="page-subtitle">Prices, photos and stock of everything you sell</p>
         </div>
-        <Link to="/products/new" className="btn-primary flex items-center gap-2">
+        <Link to="/products/new" className="btn-primary self-start sm:self-auto">
           <PlusIcon className="w-5 h-5" />
-          Add Product
+          Add product
         </Link>
       </div>
 
-      <div className="card mb-6">
+      <div className="card mb-6 p-4">
         <div className="flex flex-col md:flex-row gap-4">
           <div className="flex-1 relative">
             <MagnifyingGlassIcon className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search products..."
+              placeholder="Search by product name"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="input-field pl-10"
@@ -134,13 +134,18 @@ export function Products() {
           <select
             value={categoryFilter}
             onChange={(e) => handleCategoryFilterChange(e.target.value)}
-            className="input-field md:w-48"
+            className="input-field md:w-72"
           >
-            <option value="">All Categories</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.icon} {cat.name}
-              </option>
+            <option value="">All categories</option>
+            {/* Grouped under the four headings, in the shop's order */}
+            {categories.filter((cat) => !cat.parentId && cat.id !== 'all').map((main) => (
+              <optgroup key={main.id} label={main.name}>
+                {categories.filter((cat) => cat.parentId === main.id).map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.icon} {cat.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </div>
@@ -177,14 +182,23 @@ export function Products() {
                     <tr key={product.id} className="border-b border-gray-100 hover:bg-gray-50">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
-                          <div
-                            className="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
-                            style={{ backgroundColor: product.color || '#f3f4f6' }}
-                          >
-                            {product.emoji || '📦'}
-                          </div>
+                          {/* The product's photo once it has one; its emoji on its colour until then */}
+                          {product.imageUrl || product.images?.[0]?.imageUrl ? (
+                            <img
+                              src={product.imageUrl || product.images?.[0]?.imageUrl}
+                              alt=""
+                              className="w-11 h-11 rounded-xl object-cover ring-1 ring-gray-200"
+                            />
+                          ) : (
+                            <div
+                              className="w-11 h-11 rounded-xl flex items-center justify-center text-xl"
+                              style={{ backgroundColor: product.color || '#f3f4f6' }}
+                            >
+                              {product.emoji || '📦'}
+                            </div>
+                          )}
                           <div>
-                            <p className="font-medium text-gray-900">{product.name}</p>
+                            <Link to={`/products/${product.id}/edit`} className="font-semibold text-gray-900 hover:text-[#1B7F3A]">{product.name}</Link>
                             <p className="text-sm text-gray-500">{product.unit}</p>
                           </div>
                         </div>
@@ -205,16 +219,17 @@ export function Products() {
                         )}
                       </td>
                       <td className="py-3 px-4">
+                        {/* 0 means stock was never entered (the app still sells it), so it isn't shown as a red warning */}
                         <span
-                          className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                             (product.stock || 0) === 0
-                              ? 'bg-red-100 text-red-700'
+                              ? 'bg-gray-100 text-gray-500'
                               : (product.stock || 0) < 10
-                              ? 'bg-orange-100 text-orange-700'
-                              : 'bg-green-100 text-green-700'
+                              ? 'bg-orange-50 text-orange-700'
+                              : 'bg-emerald-50 text-emerald-700'
                           }`}
                         >
-                          {product.stock || 0}
+                          {(product.stock || 0) === 0 ? 'Not set' : `${product.stock} left`}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-gray-600">★ {product.rating || 0}</td>
@@ -222,13 +237,16 @@ export function Products() {
                         <div className="flex items-center justify-end gap-2">
                           <Link
                             to={`/products/${product.id}/edit`}
-                            className="p-2 text-gray-500 hover:text-[#173B2B] hover:bg-gray-100 rounded-lg"
+                            className="btn-secondary h-9 px-3"
                           >
                             <PencilIcon className="w-4 h-4" />
+                            Edit
                           </Link>
                           <button
                             onClick={() => handleDelete(product.id)}
-                            className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                            title="Delete product"
+                            aria-label={`Delete ${product.name}`}
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
                           >
                             <TrashIcon className="w-4 h-4" />
                           </button>

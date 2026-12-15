@@ -101,7 +101,7 @@ export function CategoryForm() {
           <ArrowLeftIcon className="w-4 h-4" />
           Back to Categories
         </Link>
-        <h1 className="text-2xl font-bold text-gray-900">
+        <h1 className="page-title">
           {isEdit ? 'Edit Category' : 'Add New Category'}
         </h1>
       </div>

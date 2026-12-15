@@ -124,6 +124,11 @@ export type Order = {
   items: OrderItem[];
 };
 
+// A UPI order whose money hasn't been confirmed yet; the customer may or may not have tapped "I've paid".
+// The one rule for "UPI payments to check" on Orders, the Dashboard and the menu badge
+export const awaitingPayment = (order: Order) =>
+  order.paymentMethod === 'UPI' && order.paymentStatus !== 'verified' && order.orderStatus !== 'cancelled';
+
 export type OrderStats = {
   totalOrders: number;
   pendingPayments: number;
