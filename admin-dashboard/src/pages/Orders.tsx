@@ -8,6 +8,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
 import { adminApi, awaitingPayment } from '../api/adminApi';
+import { RoutePanel } from '../components/RoutePanel';
 import type { Driver, Order, OrderStats, OrderStatus } from '../api/adminApi';
 
 const rupees = (amount: number | string) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -329,6 +330,7 @@ function OrderCard({ order, open, busy, onToggle, onVerify, onMove, onCancel, dr
 // The vehicle the customer chose, and which of the shop's drivers takes the order
 function DriverPicker({ order, drivers, busy, onAssign }: { order: Order; drivers: Driver[]; busy: boolean; onAssign: (driverId: number) => void }) {
   const [chosen, setChosen] = useState(order.driverId ? String(order.driverId) : '');
+  const [routeOpen, setRouteOpen] = useState(false);
   const finished = order.orderStatus === 'delivered' || order.orderStatus === 'cancelled';
   // Drivers with the chosen vehicle first; switched-off drivers can't be given new orders
   const choices = drivers
@@ -341,6 +343,7 @@ function DriverPicker({ order, drivers, busy, onAssign }: { order: Order; driver
       <p className="text-sm text-gray-600">
         {order.vehicleName ?? 'Not chosen'}
         {order.deliveryFee !== null ? <> · delivery {order.deliveryFee > 0 ? rupees(order.deliveryFee) : 'free'}</> : null}
+        {order.distanceKm !== null ? <> · {Number(order.distanceKm.toFixed(1))} km from the shop{order.distanceSource === 'straight' ? ' (estimate)' : ''}</> : order.vehicleName ? <> · location not pinned</> : null}
       </p>
       {order.driver && (
         <p className="text-sm text-gray-800">
@@ -363,6 +366,8 @@ function DriverPicker({ order, drivers, busy, onAssign }: { order: Order; driver
         </div>
       )}
       {!finished && choices.length === 0 && <p className="mt-1 text-xs text-gray-500">No active drivers. Add one on the Drivers page.</p>}
+      <button className="btn-secondary mt-2" onClick={() => setRouteOpen(true)}>Route & checklist{order.routeKm !== null ? ` · ${Number(order.routeKm.toFixed(1))} km` : ''}</button>
+      {routeOpen && <RoutePanel kind="order" id={order.id} onClose={() => setRouteOpen(false)} />}
     </div>
   );
 }

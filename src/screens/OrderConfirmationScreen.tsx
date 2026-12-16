@@ -41,6 +41,10 @@ export function OrderConfirmationScreen({ order, onViewOrders, onContinueShoppin
 
   const isCOD = order.paymentMethod === 'COD';
   const total = Number(order.totalAmount);
+  // The bill: items, delivery, then whatever came off (coupon, referral bonus, credit), which makes up the total
+  const itemsTotal = order.items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
+  const deliveryFee = order.deliveryFee ?? null;
+  const savings = Math.round((itemsTotal + (deliveryFee ?? 0) - total) * 100) / 100;
   const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
   const placedAt = new Date(order.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -123,8 +127,22 @@ export function OrderConfirmationScreen({ order, onViewOrders, onContinueShoppin
           <View style={styles.divider} />
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Item total</Text>
-            <Text style={styles.billValue}>{rupees(total)}</Text>
+            <Text style={styles.billValue}>{rupees(itemsTotal)}</Text>
           </View>
+          {deliveryFee !== null && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>
+                Delivery{order.vehicleName ? ` (${order.vehicleName}${order.distanceKm != null ? `, ${Number(Number(order.distanceKm).toFixed(1))} km` : ''})` : ''}
+              </Text>
+              <Text style={styles.billValue}>{deliveryFee > 0 ? rupees(deliveryFee) : 'FREE'}</Text>
+            </View>
+          )}
+          {deliveryFee !== null && savings > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Discounts & credit</Text>
+              <Text style={styles.billValue}>−{rupees(savings)}</Text>
+            </View>
+          )}
           <View style={styles.billRow}>
             <Text style={styles.billStrong}>{isCOD ? 'To pay on delivery' : 'Amount paid'}</Text>
             <Text style={styles.billStrong}>{rupees(total)}</Text>

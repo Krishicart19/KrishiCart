@@ -13,6 +13,8 @@ export const PICKUP_SLOTS = {
 } as const;
 export type PickupSlot = keyof typeof PICKUP_SLOTS;
 
+export type DistanceSource = 'road' | 'straight' | 'customer';
+
 const decimalAsNumber = { to: (value: number | null) => value, from: (value: string | null) => (value === null ? null : Number(value)) };
 
 // A NammaGadi booking: moving a customer's goods from one address to another
@@ -68,9 +70,30 @@ export class Trip {
   @Column({ name: 'pickup_slot', type: 'varchar', length: 20, nullable: true })
   pickupSlot: PickupSlot | null;
 
-  // The customer's estimate of the road distance; admin can correct the fare
+  // Map points the customer pinned; empty when they typed the distance instead
+  @Column({ name: 'pickup_lat', type: 'double precision', nullable: true })
+  pickupLat: number | null;
+
+  @Column({ name: 'pickup_lng', type: 'double precision', nullable: true })
+  pickupLng: number | null;
+
+  @Column({ name: 'drop_lat', type: 'double precision', nullable: true })
+  dropLat: number | null;
+
+  @Column({ name: 'drop_lng', type: 'double precision', nullable: true })
+  dropLng: number | null;
+
+  // Pickup to drop; the fare is worked out from it. Found on the road map ("road"), as a straight line × 1.4 when the
+  // map service could not be reached ("straight"), or typed by the customer ("customer")
   @Column('decimal', { name: 'distance_km', precision: 7, scale: 2, transformer: decimalAsNumber })
   distanceKm: number;
+
+  @Column({ name: 'distance_source', length: 20, default: 'customer' })
+  distanceSource: DistanceSource;
+
+  // The whole route admin planned, with any extra stops
+  @Column('decimal', { name: 'route_km', precision: 7, scale: 2, nullable: true, transformer: decimalAsNumber })
+  routeKm: number | null;
 
   // Worked out on the server from the vehicle's rates when booked
   @Column('decimal', { name: 'estimated_fare', precision: 10, scale: 2, transformer: decimalAsNumber })

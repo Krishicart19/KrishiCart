@@ -47,6 +47,16 @@ export type VehicleType = {
   perKmRate: number;
 };
 
+// A point on the map
+export type GeoPoint = { lat: number; lng: number };
+
+// A place found by the map search
+export type FoundPlace = GeoPoint & { name: string; address: string };
+
+// How the distance was found: on the road map, or as a straight line × 1.4 when the map could not be reached.
+// A null distance means the shop is not on the map yet, so the delivery charge stays as before
+export type DistanceQuote = { distanceKm: number | null; source: 'road' | 'straight' | null };
+
 export type TripStatus = 'booked' | 'assigned' | 'picked_up' | 'delivered' | 'cancelled';
 
 // A NammaGadi booking as the customer sees it; fare is the final fare once the shop sets one, otherwise the estimate
@@ -66,6 +76,8 @@ export type Trip = {
   pickupDate: string | null;
   pickupSlot: string | null;
   distanceKm: number;
+  // "customer" when the customer typed the km instead of pinning both ends
+  distanceSource: 'road' | 'straight' | 'customer';
   estimatedFare: number;
   finalFare: number | null;
   fare: number;
@@ -87,7 +99,12 @@ export type TripBooking = {
   loadingHelp: boolean;
   pickupDate?: string;
   pickupSlot?: string;
-  distanceKm: number;
+  // Used when the pickup and drop are not both pinned; otherwise the server finds the road distance itself
+  distanceKm?: number;
+  pickupLat?: number;
+  pickupLng?: number;
+  dropLat?: number;
+  dropLng?: number;
 };
 
 export type Review = {
@@ -220,6 +237,38 @@ export const api = {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not book the vehicle');
+    return result;
+  },
+
+  // Road distance between the pinned pickup and drop, for the fare before booking
+  async quoteTrip(token: string, pickup: GeoPoint, drop: GeoPoint): Promise<DistanceQuote & { distanceKm: number }> {
+    const response = await fetch(`${API_BASE}/trips/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ pickupLat: pickup.lat, pickupLng: pickup.lng, dropLat: drop.lat, dropLng: drop.lng }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not work out the distance');
+    return result;
+  },
+
+  // How far a pinned delivery location is from the shop
+  async deliveryQuote(token: string, point: GeoPoint): Promise<DistanceQuote> {
+    const response = await fetch(`${API_BASE}/orders/delivery-quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(point),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not work out the distance');
+    return result;
+  },
+
+  // Finds a place by name or address, to pin it
+  async searchPlaces(token: string, query: string): Promise<FoundPlace[]> {
+    const response = await fetch(`${API_BASE}/places/search?q=${encodeURIComponent(query)}`, { headers: { Authorization: `Bearer ${token}` } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Search is not working right now');
     return result;
   },
 
@@ -460,6 +509,8 @@ export type Order = {
   vehicleTypeId?: string | null;
   vehicleName?: string | null;
   deliveryFee?: number | null;
+  // From the shop to the pinned delivery location, when there was one
+  distanceKm?: number | null;
   // Once the shop assigns one
   driver?: { name: string; mobile: string; vehicleNumber: string } | null;
 };
@@ -475,6 +526,9 @@ export type CreateOrderData = {
   couponCode?: string;
   // Checked by the server too: it must be in use and big enough for the order
   vehicleTypeId?: string;
+  // The delivery location pinned on the map; the charge then goes by the distance from the shop
+  dropLat?: number;
+  dropLng?: number;
   items: {
     productId: string;
     quantity: number;

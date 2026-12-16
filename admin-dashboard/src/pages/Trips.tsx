@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowPathIcon, PhoneIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, MapIcon, PhoneIcon } from '@heroicons/react/24/outline';
+import { RoutePanel } from '../components/RoutePanel';
 import { adminApi, TRIPS_CHANGED } from '../api/adminApi';
 import type { Driver, Trip, TripChanges, TripStatus } from '../api/adminApi';
 
@@ -36,6 +37,7 @@ function TripCard({ trip, drivers, onSaved }: { trip: Trip; drivers: Driver[]; o
   const [note, setNote] = useState(trip.adminNote ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [routeOpen, setRouteOpen] = useState(false);
   const finished = trip.status === 'delivered' || trip.status === 'cancelled';
   const canChangeDriver = trip.status === 'booked' || trip.status === 'assigned';
 
@@ -110,7 +112,11 @@ function TripCard({ trip, drivers, onSaved }: { trip: Trip; drivers: Driver[]; o
             <span className="text-gray-500">Weight:</span> {trip.approxWeightKg ? `about ${trip.approxWeightKg} kg` : 'not given'}
             {trip.loadingHelp && <span className="ml-2 rounded-full bg-[#FFD60A] px-2 py-0.5 text-xs font-semibold text-[#173B2B]">Wants loading help</span>}
           </p>
-          <p className="text-gray-900"><span className="text-gray-500">Distance (customer's guess):</span> {trip.distanceKm} km</p>
+          <p className="text-gray-900">
+            <span className="text-gray-500">Distance:</span> {trip.distanceKm} km{' '}
+            <span className="text-xs text-gray-500">({trip.distanceSource === 'road' ? 'road map' : trip.distanceSource === 'straight' ? 'estimate from the map' : "customer's guess"})</span>
+            {trip.routeKm !== null && <> · planned route {Number(trip.routeKm.toFixed(1))} km</>}
+          </p>
           <p className="text-gray-900">
             <span className="text-gray-500">Estimated fare:</span> {rupees(trip.estimatedFare)}
             {trip.finalFare !== null && <> · <span className="font-semibold">final {rupees(trip.finalFare)}</span></>}
@@ -166,8 +172,23 @@ function TripCard({ trip, drivers, onSaved }: { trip: Trip; drivers: Driver[]; o
         </p>
       )}
 
+      {routeOpen && (
+        <RoutePanel
+          kind="trip"
+          id={trip.id}
+          onClose={() => setRouteOpen(false)}
+          onFareSuggested={async (fare) => {
+            onSaved(await adminApi.updateTrip(trip.id, { finalFare: fare }));
+            setFinalFare(String(fare));
+          }}
+        />
+      )}
+
       {!finished && (
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          <button className="btn-secondary mr-auto" onClick={() => setRouteOpen(true)}>
+            <MapIcon className="h-4 w-4" /> Route & checklist
+          </button>
           <button
             className="h-10 rounded-xl px-3 text-sm font-semibold text-red-600 hover:bg-red-50"
             disabled={saving}

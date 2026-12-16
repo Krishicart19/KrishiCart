@@ -47,6 +47,7 @@ import { creditUsableFor, referralBonusFor } from './src/config/referrals';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { NammaGadiScreen } from './src/screens/NammaGadiScreen';
 import { DeliveryVehiclePicker } from './src/components/DeliveryVehiclePicker';
+import { LocationPicker, PinnedPlace } from './src/components/LocationPicker';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { CartScreen } from './src/screens/CartScreen';
 import { OrderConfirmationScreen } from './src/screens/OrderConfirmationScreen';
@@ -1516,6 +1517,9 @@ const UPI_APPS: UPIApp[] = [
 ];
 
 
+// The last delivery pin, with the address it was for
+const LAST_DROP_PIN_KEY = 'krishicart:last-drop-pin';
+
 function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, onAutopilotDone, onPayingChange, onBack, onOrderComplete, onViewOrders, onClearCart }: {
   cart: CartItem[];
   total: number;
@@ -1538,6 +1542,11 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
   // How the order comes: the vehicles the shop uses, and the one picked. Until the customer picks, the smallest that fits
   const [vehicles, setVehicles] = useState<VehicleType[]>([]);
   const [pickedVehicleId, setPickedVehicleId] = useState<string | null>(null);
+  // Where the order goes on the map, and how far that is from the shop; the delivery charge goes by it.
+  // distanceKm stays null until pinned, or while the shop isn't on the map yet (then charges are as before)
+  const [dropPin, setDropPin] = useState<PinnedPlace | null>(null);
+  const [distanceKm, setDistanceKm] = useState<number | null>(null);
+  const [quoting, setQuoting] = useState(false);
   useEffect(() => {
     api.getVehicleTypes().then(setVehicles).catch(() => setVehicles([]));
   }, []);
@@ -1546,7 +1555,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
   const deliveryVehicle = picked ?? vehicles.find((vehicle) => vehicleFits(vehicle, load)) ?? vehicles[vehicles.length - 1] ?? null;
   // `total` is the items at selling price; the server adds the same delivery charge for the same vehicle and takes off
   // the same coupon discount in the order it creates
-  const deliveryFee = total > 0 ? vehicleDeliveryFee(deliveryVehicle, total) : 0;
+  const deliveryFee = total > 0 ? vehicleDeliveryFee(deliveryVehicle, total, distanceKm) : 0;
   const coupon = useCoupon();
   const couponDiscount = coupon.applied && coupon.eligible !== false ? firstOrderDiscountFor(total) : 0;
   const referralBonus = referralBonusFor(total, couponDiscount, coupon.referralBonus);
@@ -1575,6 +1584,40 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
     }
   }, [user, token]);
 
+  // The last pin is kept with the address it was for, and comes back when that address is used again
+  useEffect(() => {
+    AsyncStorage.getItem(LAST_DROP_PIN_KEY).then((stored) => {
+      const saved = stored ? JSON.parse(stored) as { address: string; pin: PinnedPlace } : null;
+      if (saved && saved.address === deliveryAddress.trim()) setDropPin((current) => current ?? saved.pin);
+    }).catch(() => {});
+    // Only when the address changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliveryAddress]);
+
+  useEffect(() => {
+    if (!dropPin || !token) {
+      setDistanceKm(null);
+      return;
+    }
+    let current = true;
+    setQuoting(true);
+    api.deliveryQuote(token, dropPin)
+      .then((quote) => {
+        if (!current) return;
+        setDistanceKm(quote.distanceKm);
+        AsyncStorage.setItem(LAST_DROP_PIN_KEY, JSON.stringify({ address: deliveryAddress.trim(), pin: dropPin })).catch(() => {});
+      })
+      .catch((err) => {
+        if (!current) return;
+        setDropPin(null);
+        showMessage('Location', err instanceof Error ? err.message : 'Could not work out the distance');
+      })
+      .finally(() => { if (current) setQuoting(false); });
+    return () => { current = false; };
+    // The address is only saved alongside; a new pin is what asks again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropPin, token]);
+
   const handleProceedToAddress = () => {
     setPaymentStep('address');
   };
@@ -1590,6 +1633,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
   };
 
   const handleProceedToPayment = () => {
+    if (quoting) return;
     const problem = deliveryProblem();
     if (problem) showMessage(...problem);
     else setPaymentStep('selectPayment');
@@ -1657,6 +1701,8 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
         items: orderItems,
         couponCode: couponDiscount > 0 ? FIRST_ORDER_COUPON.code : undefined,
         vehicleTypeId: deliveryVehicle?.id,
+        dropLat: dropPin?.lat,
+        dropLng: dropPin?.lng,
       });
 
       setOrder(result);
@@ -1950,7 +1996,25 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
           </View>
         )}
 
-        <Pressable onPress={handleProceedToPayment} style={styles.checkoutButton}>
+        <View style={checkoutStyles.section}>
+          <Text style={checkoutStyles.sectionTitle}>Pin your delivery location</Text>
+          <Text style={styles.mutedText}>The delivery charge goes by the distance from the shop. Without a pin, a bigger vehicle charges its base fare and the shop calls you about the rest.</Text>
+          <LocationPicker
+            title="Delivery location"
+            value={dropPin}
+            token={token}
+            onChange={setDropPin}
+            onFound={(place) => { if (!deliveryAddress.trim()) setDeliveryAddress(place.address); }}
+          />
+          {quoting && <Text style={[styles.mutedText, { marginTop: 8 }]}>Working out the distance…</Text>}
+          {!quoting && dropPin && distanceKm !== null && (
+            <Text style={[styles.mutedText, { marginTop: 8 }]}>
+              {Number(distanceKm.toFixed(1))} km from the shop · delivery {deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'} by {deliveryVehicle?.name ?? 'two-wheeler'}
+            </Text>
+          )}
+        </View>
+
+        <Pressable onPress={handleProceedToPayment} disabled={quoting} style={[styles.checkoutButton, quoting && { opacity: 0.6 }]}>
           <Text style={styles.checkoutText}>Continue to Payment</Text>
         </Pressable>
       </ScrollView>
@@ -2016,7 +2080,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
             <Text style={checkoutStyles.totalValue}>₹{total}</Text>
           </View>
           <View style={checkoutStyles.totalRow}>
-            <Text style={styles.mutedText}>Delivery{deliveryVehicle ? ` (${deliveryVehicle.name})` : ''}</Text>
+            <Text style={styles.mutedText}>Delivery{deliveryVehicle ? ` (${deliveryVehicle.name}${distanceKm !== null ? `, ${Number(distanceKm.toFixed(1))} km` : ''})` : ''}</Text>
             <Text style={deliveryFee > 0 ? checkoutStyles.totalValue : { color: '#2E7D32', fontWeight: '400' }}>{deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}</Text>
           </View>
           {couponDiscount > 0 && (
@@ -2089,7 +2153,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
       </View>
 
       {vehicles.length > 0 && (
-        <DeliveryVehiclePicker vehicles={vehicles} load={load} itemsTotal={total} selectedId={deliveryVehicle?.id ?? null} onSelect={setPickedVehicleId} />
+        <DeliveryVehiclePicker vehicles={vehicles} load={load} itemsTotal={total} distanceKm={distanceKm} selectedId={deliveryVehicle?.id ?? null} onSelect={setPickedVehicleId} />
       )}
 
       <View style={checkoutStyles.totalSection}>
@@ -2098,7 +2162,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
           <Text style={checkoutStyles.totalValue}>₹{total}</Text>
         </View>
         <View style={checkoutStyles.totalRow}>
-          <Text style={styles.mutedText}>Delivery{deliveryVehicle ? ` (${deliveryVehicle.name})` : ''}</Text>
+          <Text style={styles.mutedText}>Delivery{deliveryVehicle ? ` (${deliveryVehicle.name}${distanceKm !== null ? `, ${Number(distanceKm.toFixed(1))} km` : ''})` : ''}</Text>
           <Text style={deliveryFee > 0 ? checkoutStyles.totalValue : { color: '#2E7D32', fontWeight: '400' }}>{deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}</Text>
         </View>
         {couponDiscount > 0 && (
@@ -2430,8 +2494,8 @@ type NavTab = { key: Tab; label: string } & (
 const NAV_TABS: NavTab[] = [
   { key: 'home', family: 'ionicons', icon: 'home-outline', activeIcon: 'home', label: 'Home' },
   { key: 'categories', family: 'ionicons', icon: 'grid-outline', activeIcon: 'grid', label: 'Categories' },
-  { key: 'gadi', family: 'material', icon: 'truck-outline', activeIcon: 'truck', label: 'NammaGadi' },
   { key: 'orders', family: 'ionicons', icon: 'bag-handle-outline', activeIcon: 'bag-handle', label: 'Orders' },
+  { key: 'gadi', family: 'material', icon: 'truck-outline', activeIcon: 'truck', label: 'NammaGadi' },
 ];
 const navNativeDriver = Platform.OS !== 'web';
 
@@ -2473,7 +2537,8 @@ function NavTabButton({ tab, active, onPress }: { tab: NavTab; active: boolean; 
             <Ionicons name={active ? tab.activeIcon : tab.icon} size={24} color={active ? '#173B2B' : '#7A8A82'} />
           )}
         </Animated.View>
-        <Text numberOfLines={1} style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
+        {/* The whole word always shows: on narrow phones the label shrinks a little instead of being cut off */}
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
       </Animated.View>
     </Pressable>
   );
@@ -2696,12 +2761,12 @@ const styles = StyleSheet.create({
   infoCardText: { color: '#33453E', fontSize: 14, lineHeight: 22 },
   // Raised bar with rounded top corners and a soft upward shadow
   // A rounded white strip floating over the page, the same shape as the cart pill above it
-  bottomNav: { backgroundColor: '#FFFFFF', borderRadius: 38, bottom: 12, boxShadow: '0px 10px 28px rgba(23, 59, 43, 0.24)', elevation: 12, flexDirection: 'row', gap: 8, left: 14, padding: 8, position: 'absolute', right: 14 },
+  bottomNav: { backgroundColor: '#FFFFFF', borderRadius: 38, bottom: 12, boxShadow: '0px 10px 28px rgba(23, 59, 43, 0.24)', elevation: 12, flexDirection: 'row', gap: 6, left: 12, padding: 8, position: 'absolute', right: 12 },
   navItem: { flex: 1 },
-  navTile: { alignItems: 'center', backgroundColor: '#F0F6FC', borderRadius: 30, justifyContent: 'center', overflow: 'hidden', paddingVertical: 8 },
+  navTile: { alignItems: 'center', backgroundColor: '#F0F6FC', borderRadius: 30, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 2, paddingVertical: 8 },
   // Soft gold fill behind the selected tab's icon and label
   navActivePill: { backgroundColor: '#FFE58A', borderRadius: 30, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
-  navLabel: { fontFamily: FONT_FAMILY, color: '#7A8A82', fontSize: 12, fontWeight: '400', letterSpacing: 0.4, lineHeight: 16, marginTop: 2 },
+  navLabel: { fontFamily: FONT_FAMILY, color: '#7A8A82', fontSize: 11, fontWeight: '400', letterSpacing: 0, lineHeight: 16, marginTop: 2, maxWidth: '100%' },
   navLabelActive: { color: '#173B2B', fontWeight: '700' },
   loadingText: { color: '#173B2B', fontSize: 16, marginTop: 16 },
   errorEmoji: { fontSize: 48, marginBottom: 12 },

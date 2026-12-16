@@ -22,6 +22,12 @@
         {
           "microphonePermission": "KrishiCart uses the microphone so you can shop by voice."
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "KrishiCart uses your location to work out the delivery distance and fare."
+        }
       ]
     ]
   }

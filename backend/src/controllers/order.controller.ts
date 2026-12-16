@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { FIRST_ORDER_COUPON, OrderService, OrderValidationError } from '../services/order.service';
+import { FIRST_ORDER_COUPON, MAX_DELIVERY_KM, OrderService, OrderValidationError } from '../services/order.service';
+import { GeoInputError, pointFrom } from '../services/geo.service';
 import { REFERRAL } from '../services/referral.service';
 import { AppDataSource } from '../config/database';
 import { User } from '../entities/User';
@@ -27,7 +28,7 @@ export const OrderController = {
   async create(req: Request, res: Response): Promise<void> {
     try {
       // Any userId, price or total in the body is ignored: the order belongs to the signed-in customer and is priced on the server
-      const { userName, userMobile, deliveryAddress, pinCode, paymentMethod = 'UPI', items, couponCode, vehicleTypeId } = req.body;
+      const { userName, userMobile, deliveryAddress, pinCode, paymentMethod = 'UPI', items, couponCode, vehicleTypeId, dropLat, dropLng } = req.body;
 
       if (!userName || !userMobile || !deliveryAddress || !pinCode || !Array.isArray(items) || !items.length) {
         res.status(400).json({ error: 'Missing required fields' });
@@ -48,6 +49,7 @@ export const OrderController = {
         paymentMethod,
         couponCode: typeof couponCode === 'string' && couponCode.trim() ? couponCode : undefined,
         vehicleTypeId: typeof vehicleTypeId === 'string' && vehicleTypeId ? vehicleTypeId : undefined,
+        dropPoint: pointFrom(dropLat, dropLng, 'Delivery location'),
         items: items.map((item: any) => ({ productId: item?.productId, quantity: item?.quantity, selectedVariants: item?.selectedVariants })),
       });
 
@@ -75,7 +77,7 @@ export const OrderController = {
         },
       });
     } catch (error) {
-      if (error instanceof OrderValidationError) {
+      if (error instanceof OrderValidationError || error instanceof GeoInputError) {
         res.status(400).json({ error: error.message });
         return;
       }
@@ -142,6 +144,31 @@ export const OrderController = {
     } catch (error) {
       console.error('Error checking first-order coupon:', error);
       res.status(500).json({ error: 'Failed to check coupon' });
+    }
+  },
+
+  // How far the customer's pin is from the shop, so checkout can show each vehicle's charge before the order is placed.
+  // distanceKm is null while the shop isn't on the map yet
+  async deliveryQuote(req: Request, res: Response): Promise<void> {
+    try {
+      const point = pointFrom(req.body?.lat, req.body?.lng, 'Delivery location');
+      if (!point) {
+        res.status(400).json({ error: 'Pin the delivery location' });
+        return;
+      }
+      const distance = await OrderService.distanceFromShop(point);
+      if (distance && distance.km > MAX_DELIVERY_KM) {
+        res.status(400).json({ error: `You are ${Math.round(distance.km)} km from the shop. We deliver up to ${MAX_DELIVERY_KM} km.` });
+        return;
+      }
+      res.json({ distanceKm: distance?.km ?? null, source: distance?.source ?? null });
+    } catch (error) {
+      if (error instanceof GeoInputError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      console.error('Error working out the delivery distance:', error);
+      res.status(500).json({ error: 'Could not work out the distance' });
     }
   },
 

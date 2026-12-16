@@ -1,5 +1,6 @@
 import { AppDataSource } from '../config/database';
 import { VehicleType } from '../entities/VehicleType';
+import { fareFor } from './transport.service';
 
 // How a shop order is delivered: the customer picks a vehicle at checkout.
 // Must match the app's src/config/delivery.ts, which shows the same choices and charges.
@@ -39,10 +40,22 @@ export function vehicleFits(vehicle: Pick<VehicleType, 'id' | 'maxWeightKg'>, lo
   return vehicle.maxWeightKg <= 0 || load.weightKg <= vehicle.maxWeightKg;
 }
 
-// The two-wheeler keeps the usual rule; a bigger vehicle costs its base fare, which covers the first few km
-export function deliveryChargeFor(vehicle: Pick<VehicleType, 'id' | 'baseFare'> | null, itemsTotal: number): number {
-  if (!vehicle || vehicle.id === STANDARD_VEHICLE_ID) return itemsTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
-  return Math.round(vehicle.baseFare);
+// What delivery costs, by distance from the shop when the customer pinned their location:
+// - two-wheeler: the usual rule (free from ₹499, otherwise ₹40) covers its first baseKm; every started km after that
+//   adds its per-km rate, also on free orders
+// - a bigger vehicle: its fare for the distance (base fare for the first baseKm, then per km)
+// With no distance (not pinned, or the shop isn't on the map yet) a bigger vehicle costs its base fare
+export function deliveryChargeFor(
+  vehicle: Pick<VehicleType, 'id' | 'baseFare' | 'baseKm' | 'perKmRate'> | null,
+  itemsTotal: number,
+  distanceKm: number | null = null,
+): number {
+  if (!vehicle || vehicle.id === STANDARD_VEHICLE_ID) {
+    const usual = itemsTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+    if (!vehicle || distanceKm === null) return usual;
+    return usual + fareFor({ ...vehicle, baseFare: 0 }, distanceKm);
+  }
+  return distanceKm === null ? Math.round(vehicle.baseFare) : fareFor(vehicle, distanceKm);
 }
 
 export class DeliveryVehicleError extends Error {}

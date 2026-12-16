@@ -12,6 +12,7 @@ import {
   MAX_DISTANCE_KM, MIN_DISTANCE_KM, PICKUP_SLOTS, PickupSlot, dayLabel, fareFor, pickupDays, slotLabel, slotOpen,
 } from '../config/nammaGadi';
 import { vehicleIcon } from '../components/vehicleIcon';
+import { LocationPicker, PinnedPlace } from '../components/LocationPicker';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -54,7 +55,10 @@ type Form = {
   // null: as soon as possible
   pickupDate: string | null;
   pickupSlot: PickupSlot | null;
+  // Typed only when the pickup and drop are not both pinned on the map
   distance: string;
+  pickupPin: PinnedPlace | null;
+  dropPin: PinnedPlace | null;
 };
 
 // NammaGadi: book a goods vehicle, Porter-style. "Book" is the form; "My trips" follows the bookings
@@ -195,7 +199,27 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
     pickupDate: null,
     pickupSlot: null,
     distance: '',
+    pickupPin: null,
+    dropPin: null,
   });
+  // Both ends pinned: the road distance from the server, which is also what the booking is charged by
+  const [road, setRoad] = useState<{ km: number; source: 'road' | 'straight' } | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+  const pinned = form.pickupPin !== null && form.dropPin !== null;
+
+  useEffect(() => {
+    setRoad(null);
+    setQuoteError('');
+    if (!token || !form.pickupPin || !form.dropPin) return;
+    let current = true;
+    setQuoting(true);
+    api.quoteTrip(token, form.pickupPin, form.dropPin)
+      .then((quote) => { if (current) setRoad({ km: quote.distanceKm, source: quote.source === 'straight' ? 'straight' : 'road' }); })
+      .catch((err) => { if (current) setQuoteError(err instanceof Error ? err.message : 'Could not work out the distance'); })
+      .finally(() => { if (current) setQuoting(false); });
+    return () => { current = false; };
+  }, [token, form.pickupPin, form.dropPin]);
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState('');
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
@@ -207,8 +231,10 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
   // The smallest vehicle that carries the weight, shown as "Best fit"
   const bestFit = hasWeight ? vehicles.find(fits) : undefined;
   const vehicle = vehicles.find((item) => item.id === form.vehicleTypeId) ?? null;
-  const distance = Number(form.distance);
-  const distanceOk = form.distance.trim() !== '' && Number.isFinite(distance) && distance >= MIN_DISTANCE_KM && distance <= MAX_DISTANCE_KM;
+  const typed = Number(form.distance);
+  const typedOk = form.distance.trim() !== '' && Number.isFinite(typed) && typed >= MIN_DISTANCE_KM && typed <= MAX_DISTANCE_KM;
+  const distance = pinned ? road?.km ?? 0 : typed;
+  const distanceOk = pinned ? road !== null : typedOk;
   const fare = vehicle && distanceOk ? fareFor(vehicle, distance) : null;
 
   // When the weight changes, a vehicle that is now too small is swapped for the best fit
@@ -218,7 +244,7 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
   }, [form.weight]);
 
   const changeDistance = (step: number) => {
-    const current = distanceOk ? distance : 0;
+    const current = typedOk ? typed : 0;
     const next = Math.min(MAX_DISTANCE_KM, Math.max(1, Math.round(current) + step));
     set('distance', String(next));
   };
@@ -230,7 +256,9 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
     !form.goodsDescription.trim() && 'Say what you are sending',
     !vehicle && 'Choose a vehicle',
     form.pickupDate && !form.pickupSlot && 'Choose a pickup time',
-    !distanceOk && 'Enter the distance',
+    pinned && quoting && 'Working out the distance…',
+    pinned && !quoting && !road && 'Check the pins on the map',
+    !pinned && !distanceOk && 'Pin both places or enter the km',
   ].filter(Boolean) as string[];
 
   const submit = async () => {
@@ -249,7 +277,9 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
         loadingHelp: form.loadingHelp,
         pickupDate: form.pickupDate ?? undefined,
         pickupSlot: form.pickupSlot ?? undefined,
-        distanceKm: distance,
+        ...(pinned
+          ? { pickupLat: form.pickupPin!.lat, pickupLng: form.pickupPin!.lng, dropLat: form.dropPin!.lat, dropLng: form.dropPin!.lng }
+          : { distanceKm: typed, ...(form.pickupPin ? { pickupLat: form.pickupPin.lat, pickupLng: form.pickupPin.lng } : {}), ...(form.dropPin ? { dropLat: form.dropPin.lat, dropLng: form.dropPin.lng } : {}) }),
       });
       onBooked(trip);
     } catch (err) {
@@ -271,7 +301,10 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
 
       <Section step={1} title="Pickup and drop">
         <Field label="Pickup address" value={form.pickupAddress} onChangeText={(value) => set('pickupAddress', value)} placeholder="House / shop, street, area, town" multiline />
+        <LocationPicker title="Pickup" value={form.pickupPin} token={token} onChange={(pin) => set('pickupPin', pin)} onFound={(place) => { if (!form.pickupAddress.trim()) set('pickupAddress', place.address); }} />
         <Field label="Drop address" value={form.dropAddress} onChangeText={(value) => set('dropAddress', value)} placeholder="Where the goods should go" multiline />
+        <LocationPicker title="Drop" value={form.dropPin} token={token} onChange={(pin) => set('dropPin', pin)} onFound={(place) => { if (!form.dropAddress.trim()) set('dropAddress', place.address); }} />
+        {!pinned && <Text style={styles.hint}>Pin both places and we work out the road distance and fare for you.</Text>}
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <Field label="Receiver name (optional)" value={form.dropContactName} onChangeText={(value) => set('dropContactName', value)} placeholder="Name" />
@@ -374,6 +407,19 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
       </Section>
 
       <Section step={5} title="How far is it?">
+        {pinned ? (
+          <View style={styles.roadBox}>
+            {quoting ? <ActivityIndicator color={GREEN} /> : <MaterialCommunityIcons name="map-marker-distance" size={26} color={GREEN} />}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.roadKm}>{road ? km(road.km) : quoting ? 'Working it out…' : '–'}</Text>
+              <Text style={styles.hint}>
+                {quoteError || (road?.source === 'straight'
+                  ? 'Estimated from the map (the road map is busy). The shop checks it on the call.'
+                  : 'Road distance from the pickup pin to the drop pin.')}
+              </Text>
+            </View>
+          </View>
+        ) : (<>
         <View style={styles.distanceRow}>
           <Pressable onPress={() => changeDistance(-1)} style={styles.stepButton} accessibilityLabel="1 km less"><Ionicons name="remove" size={22} color={DARK} /></Pressable>
           <View style={styles.distanceBox}>
@@ -391,7 +437,8 @@ function BookingForm({ vehicles, savedAddress, token, openTrips, onBooked }: {
           </View>
           <Pressable onPress={() => changeDistance(1)} style={styles.stepButton} accessibilityLabel="1 km more"><Ionicons name="add" size={22} color={DARK} /></Pressable>
         </View>
-        <Text style={[styles.hint, { textAlign: 'center' }]}>Road distance from pickup to drop, roughly. The shop confirms the final fare on the call.</Text>
+        <Text style={[styles.hint, { textAlign: 'center' }]}>Road distance from pickup to drop, roughly. Or pin both places above and we work it out. The shop confirms the final fare on the call.</Text>
+        </>)}
       </Section>
 
       <View style={styles.summary}>
@@ -564,6 +611,8 @@ function TripCard({ trip, token, onChanged }: { trip: Trip; token: string | null
 }
 
 const styles = StyleSheet.create({
+  roadBox: { alignItems: 'center', backgroundColor: '#EEF6F1', borderRadius: 12, flexDirection: 'row', gap: 12, padding: 14 },
+  roadKm: { color: DARK, fontSize: 22, fontWeight: '800' },
   page: { backgroundColor: PAGE, flex: 1 },
   content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 },

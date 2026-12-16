@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { TripService, tripForCustomer } from '../services/trip.service';
+import { TripService, quoteTrip, tripForCustomer } from '../services/trip.service';
 import { TransportInputError } from '../services/transport.service';
 
 // The signed-in customer, set by authMiddleware
@@ -22,6 +22,16 @@ export const TripController = {
       res.status(201).json(tripForCustomer(trip));
     } catch (error) {
       fail(res, error, 'book the vehicle');
+    }
+  },
+
+  // { distanceKm, source } from the pinned pickup to the pinned drop
+  async quote(req: Request, res: Response): Promise<void> {
+    try {
+      const distance = await quoteTrip(req.body ?? {});
+      res.json({ distanceKm: distance.km, source: distance.source });
+    } catch (error) {
+      fail(res, error, 'work out the distance');
     }
   },
 

@@ -143,7 +143,14 @@ export type Trip = {
   loadingHelp: boolean;
   pickupDate: string | null;
   pickupSlot: 'morning' | 'afternoon' | 'evening' | null;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  dropLat: number | null;
+  dropLng: number | null;
   distanceKm: number;
+  // "road": from the road map; "straight": straight line × 1.4 (map not reachable); "customer": typed by the customer
+  distanceSource: 'road' | 'straight' | 'customer';
+  routeKm: number | null;
   estimatedFare: number;
   finalFare: number | null;
   status: TripStatus;
@@ -192,9 +199,50 @@ export type Order = {
   vehicleTypeId: string | null;
   vehicleName: string | null;
   deliveryFee: number | null;
+  // The customer's delivery pin and its distance from the shop, when they pinned it
+  dropLat: number | null;
+  dropLng: number | null;
+  distanceKm: number | null;
+  distanceSource: 'road' | 'straight' | null;
+  routeKm: number | null;
   driverId: number | null;
   driver?: Driver | null;
 };
+
+// The shop (where shop orders start; one only) or another place goods are picked up from
+export type Place = { id: number; name: string; address: string | null; lat: number; lng: number; isShop: boolean };
+
+export type FoundPlace = { name: string; address: string; lat: number; lng: number };
+
+// One line of a stop's checklist
+export type StopItem = { name: string; quantity: string; loaded: boolean; delivered: boolean };
+
+export type RouteStop = { id: number | null; name: string; address: string | null; lat: number; lng: number; items: StopItem[] };
+
+export type RouteKind = 'trip' | 'order';
+
+// The route a driver follows for a trip or order: stops in order, each with what to load there, then the drop
+export type RouteView = {
+  kind: RouteKind;
+  id: number;
+  finished: boolean;
+  // false: nothing saved yet, these are the suggested stops
+  planned: boolean;
+  vehicleName: string | null;
+  driver: { name: string; mobile: string; vehicleNumber: string } | null;
+  stops: RouteStop[];
+  drop: { name: string; mobile: string; address: string; lat: number | null; lng: number | null };
+  routeKm: number | null;
+  // What the customer was charged, and what this route would cost with the vehicle's rates
+  fare: { charged: number | null; forRoute: number | null };
+  // What is still needed before the driver can get links
+  problems: string[];
+  links: string[];
+  message: string;
+  whatsapp: string | null;
+};
+
+export type RoutePlan = { stops: Omit<RouteStop, 'id'>[]; drop?: { lat: number; lng: number } };
 
 // A UPI order whose money hasn't been confirmed yet; the customer may or may not have tapped "I've paid".
 // The one rule for "UPI payments to check" on Orders, the Dashboard and the menu badge
@@ -424,6 +472,50 @@ export const adminApi = {
 
   async updateTrip(id: number, changes: TripChanges): Promise<Trip> {
     const { data } = await api.put(`/trips/${id}`, changes);
+    return data;
+  },
+
+  async getPlaces(): Promise<Place[]> {
+    const { data } = await api.get('/places');
+    return data;
+  },
+
+  async createPlace(place: Omit<Place, 'id'>): Promise<Place> {
+    const { data } = await api.post('/places', place);
+    return data;
+  },
+
+  async updatePlace(id: number, place: Partial<Omit<Place, 'id'>>): Promise<Place> {
+    const { data } = await api.put(`/places/${id}`, place);
+    return data;
+  },
+
+  async deletePlace(id: number) {
+    await api.delete(`/places/${id}`);
+  },
+
+  async searchPlaces(query: string): Promise<FoundPlace[]> {
+    const { data } = await api.get('/places/search', { params: { q: query } });
+    return data;
+  },
+
+  async getRoute(kind: RouteKind, id: number): Promise<RouteView> {
+    const { data } = await api.get(`/routes/${kind}/${id}`);
+    return data;
+  },
+
+  async saveRoute(kind: RouteKind, id: number, plan: RoutePlan): Promise<RouteView> {
+    const { data } = await api.put(`/routes/${kind}/${id}`, plan);
+    return data;
+  },
+
+  async shortestRoute(kind: RouteKind, id: number): Promise<RouteView> {
+    const { data } = await api.post(`/routes/${kind}/${id}/shortest`);
+    return data;
+  },
+
+  async checkRouteItem(kind: RouteKind, id: number, check: { stopId: number; index: number; field: 'loaded' | 'delivered'; value: boolean }): Promise<RouteView> {
+    const { data } = await api.put(`/routes/${kind}/${id}/check`, check);
     return data;
   },
 

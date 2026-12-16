@@ -10,6 +10,7 @@ import { AdminPromotionController } from '../controllers/promotion.controller';
 import { AdminReviewController } from '../controllers/review.controller';
 import { AdminDriverController, AdminVehicleTypeController } from '../controllers/transport.controller';
 import { AdminTripController } from '../controllers/trip.controller';
+import { AdminPlaceController, AdminRouteController, PlaceSearchController } from '../controllers/route.controller';
 import { adminAuthMiddleware, ownerOnlyMiddleware } from '../middleware/admin.middleware';
 import { adminLoginLimiter } from '../middleware/rateLimit.middleware';
 
@@ -129,6 +130,16 @@ router.delete('/drivers/:id', AdminDriverController.delete);
 router.get('/trips', AdminTripController.getAll);
 router.get('/trips/new-count', AdminTripController.countNew);
 router.put('/trips/:id', AdminTripController.update);
+// The shop and pickup places on the map, and the routes drivers follow (stops with a checklist, then the drop)
+router.get('/places', AdminPlaceController.getAll);
+router.get('/places/search', PlaceSearchController.search);
+router.post('/places', AdminPlaceController.create);
+router.put('/places/:id', AdminPlaceController.update);
+router.delete('/places/:id', AdminPlaceController.delete);
+router.get('/routes/:kind/:id', AdminRouteController.get);
+router.put('/routes/:kind/:id', AdminRouteController.save);
+router.post('/routes/:kind/:id/shortest', AdminRouteController.shortest);
+router.put('/routes/:kind/:id/check', AdminRouteController.check);
 
 // Reviews (moderation)
 router.delete('/reviews/:id', AdminReviewController.remove);

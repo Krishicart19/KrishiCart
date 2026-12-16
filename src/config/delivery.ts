@@ -1,6 +1,8 @@
 // Delivery charges and the delivery promise shown across the app.
 // The rules must match backend/src/services/deliveryVehicle.service.ts, which charges the same when the order is placed.
 
+import { fareFor } from './nammaGadi';
+
 export const FREE_DELIVERY_THRESHOLD = 499;
 export const DELIVERY_FEE = 40;
 
@@ -41,10 +43,19 @@ export function vehicleFits(vehicle: { id: string; maxWeightKg: number }, load: 
   return vehicle.maxWeightKg <= 0 || load.weightKg <= vehicle.maxWeightKg;
 }
 
-// What delivering the order by this vehicle costs; null vehicle (none set up) uses the two-wheeler rule
-export function vehicleDeliveryFee(vehicle: { id: string; baseFare: number } | null, itemsTotal: number): number {
-  if (!vehicle || vehicle.id === STANDARD_VEHICLE_ID) return deliveryFeeFor(itemsTotal);
-  return Math.round(vehicle.baseFare);
+type Rates = { id: string; baseFare: number; baseKm: number; perKmRate: number };
+
+// What delivering the order by this vehicle costs, by distance from the shop when the customer pinned their location:
+// - two-wheeler: the usual rule above covers its first baseKm; every started km after that adds its per-km rate
+// - a bigger vehicle: its fare for the distance (base fare for the first baseKm, then per km)
+// With no distance a bigger vehicle costs its base fare. A null vehicle (none set up) uses the two-wheeler rule
+export function vehicleDeliveryFee(vehicle: Rates | null, itemsTotal: number, distanceKm: number | null = null): number {
+  if (!vehicle || vehicle.id === STANDARD_VEHICLE_ID) {
+    const usual = deliveryFeeFor(itemsTotal);
+    if (!vehicle || distanceKm === null || itemsTotal <= 0) return usual;
+    return usual + fareFor({ ...vehicle, baseFare: 0 }, distanceKm);
+  }
+  return distanceKm === null ? Math.round(vehicle.baseFare) : fareFor(vehicle, distanceKm);
 }
 
 export type DeliveryPromise = {

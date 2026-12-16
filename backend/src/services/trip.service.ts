@@ -4,6 +4,7 @@ import { VehicleType } from '../entities/VehicleType';
 import { Driver } from '../entities/Driver';
 import { User } from '../entities/User';
 import { TransportInputError, fareFor, mobileNumber, text } from './transport.service';
+import { Distance, GeoService, Point, pointFrom } from './geo.service';
 
 const tripRepository = () => AppDataSource.getRepository(Trip);
 
@@ -49,6 +50,27 @@ export function tripForCustomer(trip: Trip) {
 
 type BookingInput = Record<string, unknown>;
 
+// Both ends pinned on the map: the distance comes from the road map, whatever the customer typed
+function pinnedEnds(data: BookingInput): { pickup: Point; drop: Point } | null {
+  const pickup = pointFrom(data.pickupLat, data.pickupLng, 'Pickup');
+  const drop = pointFrom(data.dropLat, data.dropLng, 'Drop');
+  return pickup && drop ? { pickup, drop } : null;
+}
+
+function checkDistance(km: number): void {
+  if (km < MIN_DISTANCE_KM) throw new TransportInputError('Pickup and drop are at the same place. Check the pins.');
+  if (km > MAX_DISTANCE_KM) throw new TransportInputError(`That is ${Math.round(km)} km. NammaGadi goes up to ${MAX_DISTANCE_KM} km.`);
+}
+
+// Pickup to drop by road, for the fare shown before booking
+export async function quoteTrip(data: BookingInput): Promise<Distance> {
+  const ends = pinnedEnds(data);
+  if (!ends) throw new TransportInputError('Pin the pickup and the drop on the map');
+  const distance = await GeoService.distance([ends.pickup, ends.drop]);
+  checkDistance(distance.km);
+  return distance;
+}
+
 export const TripService = {
   // Prices the trip on the server: any fare in the request is ignored
   async book(userId: string, data: BookingInput, now = new Date()): Promise<Trip> {
@@ -74,10 +96,23 @@ export const TripService = {
       ? null
       : mobileNumber(data.dropContactMobile);
 
-    const distanceKm = Number(data.distanceKm);
-    if (!Number.isFinite(distanceKm) || distanceKm < MIN_DISTANCE_KM || distanceKm > MAX_DISTANCE_KM) {
-      throw new TransportInputError(`Distance must be between ${MIN_DISTANCE_KM} and ${MAX_DISTANCE_KM} km`);
+    // Pinned on the map: road distance. Otherwise the customer's own guess, which the shop checks on the call
+    const ends = pinnedEnds(data);
+    // A single pin is kept too, so admin can plan the route from it
+    const pickupPin = pointFrom(data.pickupLat, data.pickupLng, 'Pickup') ?? null;
+    const dropPin = pointFrom(data.dropLat, data.dropLng, 'Drop') ?? null;
+    let distance: { km: number; source: Trip['distanceSource'] };
+    if (ends) {
+      distance = await GeoService.distance([ends.pickup, ends.drop]);
+      checkDistance(distance.km);
+    } else {
+      const typed = Number(data.distanceKm);
+      if (!Number.isFinite(typed) || typed < MIN_DISTANCE_KM || typed > MAX_DISTANCE_KM) {
+        throw new TransportInputError(`Distance must be between ${MIN_DISTANCE_KM} and ${MAX_DISTANCE_KM} km`);
+      }
+      distance = { km: typed, source: 'customer' };
     }
+    const distanceKm = distance.km;
 
     let approxWeightKg: number | null = null;
     if (data.approxWeightKg !== undefined && data.approxWeightKg !== null && data.approxWeightKg !== '') {
@@ -123,7 +158,12 @@ export const TripService = {
       loadingHelp: data.loadingHelp === true,
       pickupDate,
       pickupSlot,
+      pickupLat: pickupPin?.lat ?? null,
+      pickupLng: pickupPin?.lng ?? null,
+      dropLat: dropPin?.lat ?? null,
+      dropLng: dropPin?.lng ?? null,
       distanceKm: Math.round(distanceKm * 100) / 100,
+      distanceSource: distance.source,
       estimatedFare: fareFor(vehicle, distanceKm),
       status: 'booked',
     });

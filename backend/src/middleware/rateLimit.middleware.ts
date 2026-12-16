@@ -65,6 +65,8 @@ export const profileUpdateLimiter = attemptsPerIp(20, FIFTEEN_MINUTES);
 // Writing or editing reviews; generous for real customers, a wall for scripts
 // NammaGadi bookings
 export const tripBookingLimiter = attemptsPerIp(30, FIFTEEN_MINUTES);
+// Place search and distance quotes call free map services that ask for light use; plenty for pinning a few places
+export const mapLimiter = attemptsPerIp(60, FIFTEEN_MINUTES);
 
 export const reviewLimiter = attemptsPerIp(30, FIFTEEN_MINUTES);
 // Understanding speech is heavy work for the server. The app listens all the way to payment, also while the customer talks

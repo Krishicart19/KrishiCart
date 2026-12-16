@@ -13,6 +13,7 @@ import { Admins } from './pages/Admins';
 import { Drivers } from './pages/Drivers';
 import { Trips } from './pages/Trips';
 import { VehicleRates } from './pages/VehicleRates';
+import { Places } from './pages/Places';
 
 function App() {
   return (
@@ -33,6 +34,7 @@ function App() {
             <Route path="trips" element={<Trips />} />
             <Route path="drivers" element={<Drivers />} />
             <Route path="vehicle-rates" element={<VehicleRates />} />
+            <Route path="places" element={<Places />} />
             <Route path="admins" element={<Admins />} />
           </Route>
         </Routes>

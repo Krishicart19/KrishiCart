@@ -16,10 +16,12 @@ function loadText(load: Load): string | null {
   return null;
 }
 
-// At checkout: how the order comes. Vehicles too small for the order are greyed out; each shows what it costs.
-// The two-wheeler keeps the usual free / ₹40 rule; bigger vehicles cost their base fare
-export function DeliveryVehiclePicker({ vehicles, load, itemsTotal, selectedId, onSelect }: {
-  vehicles: VehicleType[]; load: Load; itemsTotal: number; selectedId: string | null; onSelect: (id: string) => void;
+const kmText = (km: number) => `${Number.isInteger(km) ? km : Number(km.toFixed(1))} km`;
+
+// At checkout: how the order comes. Vehicles too small for the order are greyed out; each shows what it costs for the
+// distance from the shop, once the customer has pinned their location (distanceKm), otherwise from its base fare
+export function DeliveryVehiclePicker({ vehicles, load, itemsTotal, distanceKm, selectedId, onSelect }: {
+  vehicles: VehicleType[]; load: Load; itemsTotal: number; distanceKm: number | null; selectedId: string | null; onSelect: (id: string) => void;
 }) {
   const selected = vehicles.find((vehicle) => vehicle.id === selectedId);
   const weight = loadText(load);
@@ -27,10 +29,11 @@ export function DeliveryVehiclePicker({ vehicles, load, itemsTotal, selectedId, 
     <View style={styles.section}>
       <Text style={styles.title}>Delivery vehicle</Text>
       {weight && <Text style={styles.subtitle}>{weight}. We picked the smallest vehicle that fits.</Text>}
+      {distanceKm !== null && <Text style={styles.subtitle}>Charges for {kmText(distanceKm)} from the shop to your pin.</Text>}
       {vehicles.map((vehicle) => {
         const fits = vehicleFits(vehicle, load);
         const isSelected = vehicle.id === selectedId;
-        const fee = vehicleDeliveryFee(vehicle, itemsTotal);
+        const fee = vehicleDeliveryFee(vehicle, itemsTotal, distanceKm);
         return (
           <Pressable
             key={vehicle.id}
@@ -46,14 +49,15 @@ export function DeliveryVehiclePicker({ vehicles, load, itemsTotal, selectedId, 
               <Text style={styles.name}>{vehicle.name}</Text>
               <Text style={styles.small}>{fits ? vehicle.capacity ?? '' : 'Too small for this order'}</Text>
             </View>
-            <Text style={[styles.fee, fee === 0 && styles.free]}>{fee === 0 ? 'FREE' : `₹${fee}`}</Text>
+            {/* Before the pin, farther than the first few km costs more */}
+            <Text style={[styles.fee, fee === 0 && styles.free]}>{fee === 0 ? 'FREE' : `${distanceKm === null ? 'from ' : ''}₹${fee}`}</Text>
             <Ionicons name={isSelected ? 'radio-button-on' : 'radio-button-off'} size={22} color={isSelected ? DARK : '#B8BEC5'} />
           </Pressable>
         );
       })}
-      {selected && selected.id !== STANDARD_VEHICLE_ID && (
+      {selected && distanceKm === null && (
         <Text style={styles.note}>
-          The {selected.name} charge covers the first {Number.isInteger(selected.baseKm) ? selected.baseKm : selected.baseKm.toFixed(1)} km from the shop. If you are farther, the shop will call you about the extra.
+          {selected.id === STANDARD_VEHICLE_ID ? 'This' : `The ${selected.name}`} charge covers the first {kmText(selected.baseKm)} from the shop, then ₹{selected.perKmRate} a km. Pin your location on the next page for the exact charge.
         </Text>
       )}
     </View>

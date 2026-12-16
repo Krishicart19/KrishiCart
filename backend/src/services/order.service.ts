@@ -7,6 +7,11 @@ import { User } from '../entities/User';
 import { REFERRAL, ReferralService } from './referral.service';
 import { Driver } from '../entities/Driver';
 import { DeliveryVehicleError, chooseDeliveryVehicle, deliveryChargeFor, estimateLoad } from './deliveryVehicle.service';
+import { Distance, GeoService, Point } from './geo.service';
+import { PlaceService } from './place.service';
+
+// Farther than this from the shop is not delivered by the shop
+export const MAX_DELIVERY_KM = 300;
 
 const orderRepository = () => AppDataSource.getRepository(Order);
 const productRepository = () => AppDataSource.getRepository(Product);
@@ -34,6 +39,8 @@ export interface CreateOrderData {
   couponCode?: string;
   // The delivery vehicle picked at checkout; without one, the smallest vehicle that fits
   vehicleTypeId?: string;
+  // Where the customer pinned the delivery on the map; the charge then goes by the distance from the shop
+  dropPoint?: Point;
   items: {
     productId: string;
     quantity: number;
@@ -87,7 +94,11 @@ export const OrderService = {
       if (error instanceof DeliveryVehicleError) throw new OrderValidationError(error.message);
       throw error;
     }
-    const deliveryFee = deliveryChargeFor(vehicle, itemsTotal);
+    const distance = data.dropPoint ? await this.distanceFromShop(data.dropPoint) : null;
+    if (distance && distance.km > MAX_DELIVERY_KM) {
+      throw new OrderValidationError(`You are ${Math.round(distance.km)} km from the shop. We deliver up to ${MAX_DELIVERY_KM} km.`);
+    }
+    const deliveryFee = deliveryChargeFor(vehicle, itemsTotal, distance?.km ?? null);
     const couponDiscount = data.couponCode ? await this.couponDiscountFor(data.userId, data.couponCode, itemsTotal) : 0;
 
     const isCOD = data.paymentMethod === 'COD';
@@ -120,6 +131,10 @@ export const OrderService = {
         vehicleTypeId: vehicle?.id ?? null,
         vehicleName: vehicle?.name ?? null,
         deliveryFee,
+        dropLat: data.dropPoint?.lat ?? null,
+        dropLng: data.dropPoint?.lng ?? null,
+        distanceKm: distance?.km ?? null,
+        distanceSource: distance?.source ?? null,
         couponDiscount,
         referralBonus,
         creditUsed,
@@ -156,6 +171,12 @@ export const OrderService = {
     });
 
     return this.findById(orderId) as Promise<Order>;
+  },
+
+  // From the shop to the customer's pin; null until admin has put the shop on the map
+  async distanceFromShop(dropPoint: Point): Promise<Distance | null> {
+    const shop = await PlaceService.shop();
+    return shop ? GeoService.distance([{ lat: shop.lat, lng: shop.lng }, dropPoint]) : null;
   },
 
   // A first order is one placed while the customer has no other order, apart from cancelled ones

@@ -9,6 +9,7 @@ import {
   TruckIcon,
   CurrencyRupeeIcon,
   MapIcon,
+  MapPinIcon,
   ArrowRightOnRectangleIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -35,6 +36,7 @@ const groups: { title: string; ownerOnly?: boolean; items: NavItem[] }[] = [
       { name: 'Trips', href: '/trips', icon: MapIcon, hint: 'NammaGadi bookings' },
       { name: 'Drivers', href: '/drivers', icon: TruckIcon, hint: 'Who delivers, which vehicle' },
       { name: 'Vehicle rates', href: '/vehicle-rates', icon: CurrencyRupeeIcon, hint: 'Fares by vehicle & km' },
+      { name: 'Places', href: '/places', icon: MapPinIcon, hint: 'Shop & godowns on the map' },
     ],
   },
   // Managing admin accounts is for the owner only

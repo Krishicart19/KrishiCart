@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { OrderController } from '../controllers/order.controller';
 import { authMiddleware, sameUserMiddleware } from '../middleware/auth.middleware';
+import { mapLimiter } from '../middleware/rateLimit.middleware';
 
 const router = Router();
 
@@ -12,6 +13,9 @@ router.use(authMiddleware);
 
 // Create new order
 router.post('/', OrderController.create);
+
+// How far the pinned delivery location is from the shop, for the delivery charge at checkout
+router.post('/delivery-quote', mapLimiter, OrderController.deliveryQuote);
 
 // Whether the first-order coupon can still be used (before /:id, so it is not read as an order id)
 router.get('/coupon/first-order', OrderController.getFirstOrderCoupon);

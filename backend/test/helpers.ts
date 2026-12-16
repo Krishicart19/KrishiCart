@@ -16,8 +16,18 @@ import { AppDataSource } from '../src/config/database';
 import { createApp } from '../src/app';
 import { SmsService } from '../src/services/sms.service';
 import { STARTING_VEHICLE_TYPES } from '../src/migrations/1726600000025-CreateDriversAndVehicleTypes';
+import { GeoService, MapProvider } from '../src/services/geo.service';
 
 export const app = createApp();
+
+// Tests never go online: by default the road map "can't be reached", so distances are a straight line × 1.4. A test can
+// put its own stand-in in place; resetData puts these back
+const offlineMap = {
+  roadKm: async () => null,
+  roadTable: async () => null,
+  search: async () => [],
+} satisfies Partial<typeof MapProvider>;
+Object.assign(MapProvider, offlineMap);
 
 // Sign-up and sign-in codes are kept here instead of being sent by SMS
 export const loginCodes = new Map<string, string>();
@@ -75,7 +85,9 @@ export async function resetData(): Promise<void> {
   await AppDataSource.query('TRUNCATE users, admins, orders, order_items, cart_items, reviews, password_resets, login_codes RESTART IDENTITY CASCADE');
   await AppDataSource.query('UPDATE products SET review_count = 0, stock = 0');
   // Trips and drivers go; vehicle types go back to the starting list and rates
-  await AppDataSource.query('TRUNCATE trips, drivers RESTART IDENTITY CASCADE');
+  await AppDataSource.query('TRUNCATE trips, drivers, places, route_stops RESTART IDENTITY CASCADE');
+  Object.assign(MapProvider, offlineMap);
+  GeoService.clearCaches();
   await AppDataSource.query('DELETE FROM vehicle_types WHERE NOT (id = ANY($1))', [STARTING_VEHICLE_TYPES.map((vehicle) => vehicle.id)]);
   for (const vehicle of STARTING_VEHICLE_TYPES) {
     await AppDataSource.query(
