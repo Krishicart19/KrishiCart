@@ -1,5 +1,6 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, OneToMany } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, OneToMany, ManyToOne, JoinColumn } from 'typeorm';
 import { OrderItem } from './OrderItem';
+import { Driver } from './Driver';
 
 export type PaymentMethod = 'UPI' | 'COD';
 export type PaymentStatus = 'pending' | 'submitted' | 'verified' | 'failed';
@@ -46,6 +47,25 @@ export class Order {
 
   @Column({ name: 'credit_refunded', type: 'boolean', default: false })
   creditRefunded: boolean;
+
+  // The vehicle the customer chose at checkout, its name then, and what delivery cost (already in totalAmount).
+  // Empty on orders placed before vehicles could be chosen
+  @Column({ name: 'vehicle_type_id', type: 'varchar', length: 50, nullable: true })
+  vehicleTypeId: string | null;
+
+  @Column({ name: 'vehicle_name', type: 'varchar', length: 100, nullable: true })
+  vehicleName: string | null;
+
+  @Column('decimal', { name: 'delivery_fee', precision: 10, scale: 2, nullable: true, transformer: { to: (value: number | null) => value, from: (value: string | null) => (value === null ? null : Number(value)) } })
+  deliveryFee: number | null;
+
+  // The shop's driver taking it, assigned in admin
+  @Column({ name: 'driver_id', type: 'integer', nullable: true })
+  driverId: number | null;
+
+  @ManyToOne(() => Driver, { nullable: true })
+  @JoinColumn({ name: 'driver_id' })
+  driver: Driver | null;
 
   @Column({ name: 'payment_method', length: 20, default: 'UPI' })
   paymentMethod: PaymentMethod;

@@ -5,16 +5,16 @@ import { OrderItem } from '../entities/OrderItem';
 import { Product } from '../entities/Product';
 import { User } from '../entities/User';
 import { REFERRAL, ReferralService } from './referral.service';
+import { Driver } from '../entities/Driver';
+import { DeliveryVehicleError, chooseDeliveryVehicle, deliveryChargeFor, estimateLoad } from './deliveryVehicle.service';
 
 const orderRepository = () => AppDataSource.getRepository(Order);
 const productRepository = () => AppDataSource.getRepository(Product);
 
 export const MAX_QUANTITY_PER_ITEM = 1000;
 
-// Orders whose items come to less than this pay a delivery fee, which is added to the order total.
-// Must match the app's src/config/delivery.ts, which shows the same fee in the cart and at checkout
-export const FREE_DELIVERY_THRESHOLD = 499;
-export const DELIVERY_FEE = 40;
+// The delivery charge depends on the vehicle chosen at checkout: see deliveryVehicle.service.ts
+export { FREE_DELIVERY_THRESHOLD, DELIVERY_FEE } from './deliveryVehicle.service';
 
 // Money off a customer's first order. Must match the app's src/config/coupons.ts
 export const FIRST_ORDER_COUPON = { code: 'WELCOME50', discount: 50, minItemsTotal: 199 };
@@ -32,11 +32,22 @@ export interface CreateOrderData {
   paymentMethod: PaymentMethod;
   // Optional; checked here, and the order is refused if it does not apply
   couponCode?: string;
+  // The delivery vehicle picked at checkout; without one, the smallest vehicle that fits
+  vehicleTypeId?: string;
   items: {
     productId: string;
     quantity: number;
     selectedVariants?: string;
   }[];
+}
+
+// What a customer may see of the driver on their order: never the shop's notes about them
+function forCustomer(order: Order): Order {
+  if (order.driver) {
+    const { name, mobile, vehicleNumber } = order.driver;
+    order.driver = order.orderStatus === 'cancelled' ? null : ({ name, mobile, vehicleNumber } as Driver);
+  }
+  return order;
 }
 
 // Same rule as the app's sellingPrice: the stored price is the MRP and the discount percentage comes off it
@@ -68,7 +79,15 @@ export const OrderService = {
     });
     const itemsTotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
     // The order keeps the grand total; the delivery charge is what's left after the items and the discounts below
-    const deliveryFee = itemsTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+    const load = estimateLoad(pricedItems.map((item) => ({ name: item.product.name, unit: item.product.unit, quantity: item.quantity })));
+    let vehicle;
+    try {
+      vehicle = await chooseDeliveryVehicle(data.vehicleTypeId, load);
+    } catch (error) {
+      if (error instanceof DeliveryVehicleError) throw new OrderValidationError(error.message);
+      throw error;
+    }
+    const deliveryFee = deliveryChargeFor(vehicle, itemsTotal);
     const couponDiscount = data.couponCode ? await this.couponDiscountFor(data.userId, data.couponCode, itemsTotal) : 0;
 
     const isCOD = data.paymentMethod === 'COD';
@@ -98,6 +117,9 @@ export const OrderService = {
         pinCode: data.pinCode,
         totalAmount,
         couponCode: couponDiscount > 0 ? FIRST_ORDER_COUPON.code : null,
+        vehicleTypeId: vehicle?.id ?? null,
+        vehicleName: vehicle?.name ?? null,
+        deliveryFee,
         couponDiscount,
         referralBonus,
         creditUsed,
@@ -160,19 +182,37 @@ export const OrderService = {
     return Math.min(FIRST_ORDER_COUPON.discount, itemsTotal);
   },
 
+  // For the customer: the driver shows only their name, phone and vehicle number
   async findById(id: number): Promise<Order | null> {
-    return orderRepository().findOne({
+    const order = await orderRepository().findOne({
       where: { id },
-      relations: ['items'],
+      relations: ['items', 'driver'],
     });
+    return order && forCustomer(order);
   },
 
   async findByUserId(userId: string): Promise<Order[]> {
-    return orderRepository().find({
+    const orders = await orderRepository().find({
       where: { userId },
-      relations: ['items'],
+      relations: ['items', 'driver'],
       order: { createdAt: 'DESC' },
     });
+    return orders.map(forCustomer);
+  },
+
+  // Admin: give an order to one of the shop's drivers, until it is delivered or cancelled
+  async assignDriver(id: number, driverId: unknown): Promise<Order | null> {
+    const order = await orderRepository().findOne({ where: { id } });
+    if (!order) return null;
+    if (order.orderStatus === 'delivered' || order.orderStatus === 'cancelled') {
+      throw new OrderValidationError(`This order is ${order.orderStatus}; its driver can't be changed`);
+    }
+    const driver = await AppDataSource.getRepository(Driver).findOneBy({ id: Number(driverId) });
+    if (!driver) throw new OrderValidationError('Choose a driver');
+    if (!driver.isActive) throw new OrderValidationError(`${driver.name} is switched off`);
+    order.driverId = driver.id;
+    await orderRepository().save(order);
+    return orderRepository().findOne({ where: { id }, relations: ['items', 'driver'] });
   },
 
   async getSavedAddresses(userId: string): Promise<Array<{
@@ -208,6 +248,7 @@ export const OrderService = {
     const query = orderRepository()
       .createQueryBuilder('order')
       .leftJoinAndSelect('order.items', 'items')
+      .leftJoinAndSelect('order.driver', 'driver')
       .orderBy('order.createdAt', 'DESC');
 
     if (options?.paymentStatus) {

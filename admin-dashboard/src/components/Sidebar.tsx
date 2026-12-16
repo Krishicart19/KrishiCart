@@ -6,6 +6,9 @@ import {
   TagIcon,
   MegaphoneIcon,
   UsersIcon,
+  TruckIcon,
+  CurrencyRupeeIcon,
+  MapIcon,
   ArrowRightOnRectangleIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -26,11 +29,19 @@ const groups: { title: string; ownerOnly?: boolean; items: NavItem[] }[] = [
       { name: 'Promotions', href: '/promotions', icon: MegaphoneIcon, hint: 'Ads on the app' },
     ],
   },
+  {
+    title: 'Transport',
+    items: [
+      { name: 'Trips', href: '/trips', icon: MapIcon, hint: 'NammaGadi bookings' },
+      { name: 'Drivers', href: '/drivers', icon: TruckIcon, hint: 'Who delivers, which vehicle' },
+      { name: 'Vehicle rates', href: '/vehicle-rates', icon: CurrencyRupeeIcon, hint: 'Fares by vehicle & km' },
+    ],
+  },
   // Managing admin accounts is for the owner only
   { title: 'Team', ownerOnly: true, items: [{ name: 'Admins', href: '/admins', icon: UsersIcon, hint: 'Who can sign in' }] },
 ];
 
-export function Sidebar({ open, onClose, paymentsToCheck }: { open: boolean; onClose: () => void; paymentsToCheck: number }) {
+export function Sidebar({ open, onClose, paymentsToCheck, newTrips }: { open: boolean; onClose: () => void; paymentsToCheck: number; newTrips: number }) {
   const { admin, logout } = useAuth();
   const visibleGroups = groups.filter((group) => !group.ownerOnly || admin?.role === 'owner');
 
@@ -85,6 +96,14 @@ export function Sidebar({ open, onClose, paymentsToCheck }: { open: boolean; onC
                             className="rounded-full bg-[#FFD60A] px-2 py-0.5 text-xs font-bold text-[#173B2B]"
                           >
                             {paymentsToCheck}
+                          </span>
+                        )}
+                        {item.href === '/trips' && newTrips > 0 && (
+                          <span
+                            title={`${newTrips} trip${newTrips === 1 ? '' : 's'} waiting for a driver`}
+                            className={`rounded-full px-2 py-0.5 text-xs font-bold ${isActive ? 'bg-white text-[#173B2B]' : 'bg-[#173B2B] text-white'}`}
+                          >
+                            {newTrips}
                           </span>
                         )}
                       </>

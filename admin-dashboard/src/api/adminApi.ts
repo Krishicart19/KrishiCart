@@ -93,6 +93,72 @@ export type Promotion = {
   isActive: boolean;
 };
 
+// A kind of vehicle and its rates: baseFare covers the first baseKm, then perKmRate for every started km after
+export type VehicleType = {
+  id: string;
+  name: string;
+  capacity: string | null;
+  maxWeightKg: number;
+  baseFare: number;
+  baseKm: number;
+  perKmRate: number;
+  sortOrder: number;
+  isActive: boolean;
+};
+
+export type Driver = {
+  id: number;
+  name: string;
+  mobile: string;
+  vehicleTypeId: string;
+  vehicleType?: VehicleType;
+  vehicleNumber: string;
+  notes: string | null;
+  isActive: boolean;
+  createdAt: string;
+};
+
+// Same rule as the server (backend/src/services/transport.service.ts), for showing example fares while editing
+export function fareFor(vehicle: Pick<VehicleType, 'baseFare' | 'baseKm' | 'perKmRate'>, distanceKm: number): number {
+  const extraKm = Math.max(0, Math.ceil(Math.round((distanceKm - vehicle.baseKm) * 100) / 100));
+  return Math.round(vehicle.baseFare + extraKm * vehicle.perKmRate);
+}
+
+export type TripStatus = 'booked' | 'assigned' | 'picked_up' | 'delivered' | 'cancelled';
+
+// A NammaGadi booking
+export type Trip = {
+  id: number;
+  userId: string;
+  userName: string;
+  userMobile: string;
+  vehicleTypeId: string;
+  vehicleName: string;
+  pickupAddress: string;
+  dropAddress: string;
+  dropContactName: string | null;
+  dropContactMobile: string | null;
+  goodsDescription: string;
+  approxWeightKg: number | null;
+  loadingHelp: boolean;
+  pickupDate: string | null;
+  pickupSlot: 'morning' | 'afternoon' | 'evening' | null;
+  distanceKm: number;
+  estimatedFare: number;
+  finalFare: number | null;
+  status: TripStatus;
+  driverId: number | null;
+  driver: Driver | null;
+  adminNote: string | null;
+  cancelledBy: 'customer' | 'shop' | null;
+  createdAt: string;
+};
+
+// Sent on window when a trip changes, so the menu's new-trips badge can update
+export const TRIPS_CHANGED = 'krishicart:trips-changed';
+
+export type TripChanges = { driverId?: number; status?: TripStatus; finalFare?: number | null; adminNote?: string };
+
 export type OrderStatus = 'placed' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
 export type PaymentStatus = 'pending' | 'submitted' | 'verified' | 'failed';
 
@@ -122,6 +188,12 @@ export type Order = {
   createdAt: string;
   verifiedAt: string | null;
   items: OrderItem[];
+  // The delivery vehicle the customer chose and what it cost (in the total); empty on older orders
+  vehicleTypeId: string | null;
+  vehicleName: string | null;
+  deliveryFee: number | null;
+  driverId: number | null;
+  driver?: Driver | null;
 };
 
 // A UPI order whose money hasn't been confirmed yet; the customer may or may not have tapped "I've paid".
@@ -275,6 +347,11 @@ export const adminApi = {
     return data;
   },
 
+  async assignOrderDriver(id: number, driverId: number): Promise<Order> {
+    const { data } = await api.put(`/orders/${id}/driver`, { driverId });
+    return data;
+  },
+
   async updateOrderStatus(id: number, orderStatus: OrderStatus): Promise<Order> {
     const { data } = await api.put(`/orders/${id}/status`, { orderStatus });
     return data;
@@ -298,6 +375,56 @@ export const adminApi = {
 
   async deletePromotion(id: number) {
     await api.delete(`/promotions/${id}`);
+  },
+
+  // Transport
+  async getVehicleTypes(): Promise<VehicleType[]> {
+    const { data } = await api.get('/vehicle-types');
+    return data;
+  },
+
+  async createVehicleType(vehicle: Partial<VehicleType>): Promise<VehicleType> {
+    const { data } = await api.post('/vehicle-types', vehicle);
+    return data;
+  },
+
+  async updateVehicleType(id: string, vehicle: Partial<VehicleType>): Promise<VehicleType> {
+    const { data } = await api.put(`/vehicle-types/${id}`, vehicle);
+    return data;
+  },
+
+  async getDrivers(): Promise<Driver[]> {
+    const { data } = await api.get('/drivers');
+    return data;
+  },
+
+  async createDriver(driver: Partial<Driver>): Promise<Driver> {
+    const { data } = await api.post('/drivers', driver);
+    return data;
+  },
+
+  async updateDriver(id: number, driver: Partial<Driver>): Promise<Driver> {
+    const { data } = await api.put(`/drivers/${id}`, driver);
+    return data;
+  },
+
+  async deleteDriver(id: number) {
+    await api.delete(`/drivers/${id}`);
+  },
+
+  async getTrips(): Promise<Trip[]> {
+    const { data } = await api.get('/trips');
+    return data;
+  },
+
+  async getNewTripCount(): Promise<number> {
+    const { data } = await api.get('/trips/new-count');
+    return data.count;
+  },
+
+  async updateTrip(id: number, changes: TripChanges): Promise<Trip> {
+    const { data } = await api.put(`/trips/${id}`, changes);
+    return data;
   },
 
   async uploadPromotionImage(file: File): Promise<string> {

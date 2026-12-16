@@ -8,7 +8,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
 import { adminApi, awaitingPayment } from '../api/adminApi';
-import type { Order, OrderStats, OrderStatus } from '../api/adminApi';
+import type { Driver, Order, OrderStats, OrderStatus } from '../api/adminApi';
 
 const rupees = (amount: number | string) => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -65,6 +65,9 @@ export function Orders() {
   // The order an action is running on, so its buttons can show progress and not be pressed twice
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // For assigning a driver to an order
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  useEffect(() => { adminApi.getDrivers().then(setDrivers).catch(() => {}); }, []);
 
   // State is only set once the requests settle, so this is safe to start from an effect
   const load = () =>
@@ -105,14 +108,15 @@ export function Orders() {
       setOrders((current) => current.map((item) => (item.id === updated.id ? { ...item, ...updated, items: item.items } : item)));
       adminApi.getOrderStats().then(setStats).catch(() => {});
       setError(null);
-    } catch {
-      setError(`Could not update order #${order.id}. Please try again.`);
+    } catch (err: any) {
+      setError(err.response?.data?.error || `Could not update order #${order.id}. Please try again.`);
     } finally {
       setBusyId(null);
     }
   };
 
   const verifyPayment = (order: Order) => act(order, () => adminApi.verifyOrderPayment(order.id));
+  const assignDriver = (order: Order, driverId: number) => act(order, () => adminApi.assignOrderDriver(order.id, driverId));
   const moveTo = (order: Order, status: OrderStatus) => act(order, () => adminApi.updateOrderStatus(order.id, status));
   const cancel = (order: Order) => {
     if (window.confirm(`Cancel order #${order.id} for ${order.userName}? The customer will see it as cancelled.`)) {
@@ -194,6 +198,8 @@ export function Orders() {
               onVerify={() => verifyPayment(order)}
               onMove={(status) => moveTo(order, status)}
               onCancel={() => cancel(order)}
+              drivers={drivers}
+              onAssignDriver={(driverId) => assignDriver(order, driverId)}
             />
           ))}
         </div>
@@ -211,7 +217,9 @@ function StatTile({ label, value, highlight = false }: { label: string; value: s
   );
 }
 
-function OrderCard({ order, open, busy, onToggle, onVerify, onMove, onCancel }: {
+function OrderCard({ order, open, busy, onToggle, onVerify, onMove, onCancel, drivers, onAssignDriver }: {
+  drivers: Driver[];
+  onAssignDriver: (driverId: number) => void;
   order: Order;
   open: boolean;
   busy: boolean;
@@ -236,7 +244,10 @@ function OrderCard({ order, open, busy, onToggle, onVerify, onMove, onCancel }: 
         </div>
         <div className="flex-1 min-w-[160px]">
           <p className="text-gray-900">{order.userName}</p>
-          <p className="text-xs text-gray-500">{order.userMobile} · {order.items.length} {order.items.length === 1 ? 'item' : 'items'}</p>
+          <p className="text-xs text-gray-500">
+            {order.userMobile} · {order.items.length} {order.items.length === 1 ? 'item' : 'items'}
+            {order.vehicleName ? <> · <span className="font-medium text-gray-700">{order.vehicleName}</span></> : null}
+          </p>
         </div>
         <p className="font-semibold text-gray-900 min-w-[90px]">{rupees(order.totalAmount)}</p>
         <PaymentBadge order={order} />
@@ -272,6 +283,9 @@ function OrderCard({ order, open, busy, onToggle, onVerify, onMove, onCancel }: 
               <p className="text-sm text-gray-800">{order.userName} · {order.userMobile}</p>
               <p className="text-sm text-gray-600">{order.deliveryAddress} – {order.pinCode}</p>
             </div>
+            {(order.vehicleName || order.driver) && (
+              <DriverPicker order={order} drivers={drivers} busy={busy} onAssign={onAssignDriver} />
+            )}
             <div>
               <h3 className="text-sm font-semibold text-gray-700 mb-1">Payment</h3>
               <p className="text-sm text-gray-600">
@@ -308,6 +322,47 @@ function OrderCard({ order, open, busy, onToggle, onVerify, onMove, onCancel }: 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// The vehicle the customer chose, and which of the shop's drivers takes the order
+function DriverPicker({ order, drivers, busy, onAssign }: { order: Order; drivers: Driver[]; busy: boolean; onAssign: (driverId: number) => void }) {
+  const [chosen, setChosen] = useState(order.driverId ? String(order.driverId) : '');
+  const finished = order.orderStatus === 'delivered' || order.orderStatus === 'cancelled';
+  // Drivers with the chosen vehicle first; switched-off drivers can't be given new orders
+  const choices = drivers
+    .filter((driver) => driver.isActive || driver.id === order.driverId)
+    .sort((a, b) => Number(b.vehicleTypeId === order.vehicleTypeId) - Number(a.vehicleTypeId === order.vehicleTypeId) || a.name.localeCompare(b.name));
+
+  return (
+    <div>
+      <h3 className="text-sm font-semibold text-gray-700 mb-1">Vehicle & driver</h3>
+      <p className="text-sm text-gray-600">
+        {order.vehicleName ?? 'Not chosen'}
+        {order.deliveryFee !== null ? <> · delivery {order.deliveryFee > 0 ? rupees(order.deliveryFee) : 'free'}</> : null}
+      </p>
+      {order.driver && (
+        <p className="text-sm text-gray-800">
+          Driver: {order.driver.name}, <a className="text-[#173B2B] hover:underline" href={`tel:${order.driver.mobile}`}>{order.driver.mobile}</a>, {order.driver.vehicleNumber}
+        </p>
+      )}
+      {!finished && (
+        <div className="mt-2 flex gap-2">
+          <select className="input-field" value={chosen} onChange={(event) => setChosen(event.target.value)} disabled={busy}>
+            <option value="">Choose a driver</option>
+            {choices.map((driver) => (
+              <option key={driver.id} value={driver.id}>
+                {driver.name} · {driver.vehicleType?.name ?? driver.vehicleTypeId}{driver.vehicleTypeId === order.vehicleTypeId ? ' ✓' : ''}
+              </option>
+            ))}
+          </select>
+          <button className="btn-secondary shrink-0" disabled={busy || !chosen || Number(chosen) === order.driverId} onClick={() => onAssign(Number(chosen))}>
+            {order.driverId ? 'Change' : 'Assign'}
+          </button>
+        </div>
+      )}
+      {!finished && choices.length === 0 && <p className="mt-1 text-xs text-gray-500">No active drivers. Add one on the Drivers page.</p>}
     </div>
   );
 }

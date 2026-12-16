@@ -8,6 +8,8 @@ import { AdminUploadController } from '../controllers/admin.upload.controller';
 import { AdminOrderController } from '../controllers/order.controller';
 import { AdminPromotionController } from '../controllers/promotion.controller';
 import { AdminReviewController } from '../controllers/review.controller';
+import { AdminDriverController, AdminVehicleTypeController } from '../controllers/transport.controller';
+import { AdminTripController } from '../controllers/trip.controller';
 import { adminAuthMiddleware, ownerOnlyMiddleware } from '../middleware/admin.middleware';
 import { adminLoginLimiter } from '../middleware/rateLimit.middleware';
 
@@ -113,6 +115,20 @@ router.get('/orders', AdminOrderController.getAll);
 router.get('/orders/stats', AdminOrderController.getStats);
 router.put('/orders/:id/verify', AdminOrderController.verifyPayment);
 router.put('/orders/:id/status', AdminOrderController.updateStatus);
+router.put('/orders/:id/driver', AdminOrderController.assignDriver);
+
+// Transport: vehicle types with their rates, and the shop's drivers
+router.get('/vehicle-types', AdminVehicleTypeController.getAll);
+router.post('/vehicle-types', AdminVehicleTypeController.create);
+router.put('/vehicle-types/:id', AdminVehicleTypeController.update);
+router.get('/vehicle-types/:id/fare', AdminVehicleTypeController.fare);
+router.get('/drivers', AdminDriverController.getAll);
+router.post('/drivers', AdminDriverController.create);
+router.put('/drivers/:id', AdminDriverController.update);
+router.delete('/drivers/:id', AdminDriverController.delete);
+router.get('/trips', AdminTripController.getAll);
+router.get('/trips/new-count', AdminTripController.countNew);
+router.put('/trips/:id', AdminTripController.update);
 
 // Reviews (moderation)
 router.delete('/reviews/:id', AdminReviewController.remove);

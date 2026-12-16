@@ -36,6 +36,60 @@ type APIProduct = {
   reviewCount?: number;
 };
 
+// A goods vehicle customers can book on NammaGadi: baseFare covers the first baseKm, then perKmRate per km
+export type VehicleType = {
+  id: string;
+  name: string;
+  capacity: string | null;
+  maxWeightKg: number;
+  baseFare: number;
+  baseKm: number;
+  perKmRate: number;
+};
+
+export type TripStatus = 'booked' | 'assigned' | 'picked_up' | 'delivered' | 'cancelled';
+
+// A NammaGadi booking as the customer sees it; fare is the final fare once the shop sets one, otherwise the estimate
+export type Trip = {
+  id: number;
+  userName: string;
+  userMobile: string;
+  vehicleTypeId: string;
+  vehicleName: string;
+  pickupAddress: string;
+  dropAddress: string;
+  dropContactName: string | null;
+  dropContactMobile: string | null;
+  goodsDescription: string;
+  approxWeightKg: number | null;
+  loadingHelp: boolean;
+  pickupDate: string | null;
+  pickupSlot: string | null;
+  distanceKm: number;
+  estimatedFare: number;
+  finalFare: number | null;
+  fare: number;
+  status: TripStatus;
+  adminNote: string | null;
+  cancelledBy: 'customer' | 'shop' | null;
+  driver: { name: string; mobile: string; vehicleNumber: string } | null;
+  createdAt: string;
+};
+
+export type TripBooking = {
+  vehicleTypeId: string;
+  pickupAddress: string;
+  dropAddress: string;
+  dropContactName?: string;
+  dropContactMobile?: string;
+  goodsDescription: string;
+  approxWeightKg?: number;
+  loadingHelp: boolean;
+  pickupDate?: string;
+  pickupSlot?: string;
+  distanceKm: number;
+};
+
 export type Review = {
   id: number;
   productId: string;
@@ -142,6 +196,38 @@ export const api = {
     const response = await fetch(`${API_BASE}/promotions`);
     if (!response.ok) throw new Error('Failed to fetch promotions');
     return response.json();
+  },
+
+  // Vehicles and fares for NammaGadi, as set in admin (Vehicle rates)
+  async getVehicleTypes(): Promise<VehicleType[]> {
+    const response = await fetch(`${API_BASE}/vehicle-types`);
+    if (!response.ok) throw new Error('Failed to fetch vehicles');
+    return response.json();
+  },
+
+  // NammaGadi: the signed-in customer's vehicle bookings
+  async getMyTrips(token: string): Promise<Trip[]> {
+    const response = await fetch(`${API_BASE}/trips`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error('Failed to load your trips');
+    return response.json();
+  },
+
+  async bookTrip(token: string, booking: TripBooking): Promise<Trip> {
+    const response = await fetch(`${API_BASE}/trips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(booking),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not book the vehicle');
+    return result;
+  },
+
+  async cancelTrip(token: string, id: number): Promise<Trip> {
+    const response = await fetch(`${API_BASE}/trips/${id}/cancel`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not cancel the trip');
+    return result;
   },
 
   // Most-sold products (topped up with the highest rated while there are few orders)
@@ -370,6 +456,12 @@ export type Order = {
   upiTransactionNote: string;
   createdAt: string;
   items: OrderItem[];
+  // The delivery vehicle chosen at checkout and its charge; empty on older orders
+  vehicleTypeId?: string | null;
+  vehicleName?: string | null;
+  deliveryFee?: number | null;
+  // Once the shop assigns one
+  driver?: { name: string; mobile: string; vehicleNumber: string } | null;
 };
 
 // What the customer chooses; the server fills in names and prices from the catalogue and works out the total
@@ -381,6 +473,8 @@ export type CreateOrderData = {
   paymentMethod: 'UPI' | 'COD';
   // Checked again by the server, which refuses the order if it does not apply
   couponCode?: string;
+  // Checked by the server too: it must be in use and big enough for the order
+  vehicleTypeId?: string;
   items: {
     productId: string;
     quantity: number;

@@ -7,6 +7,8 @@ import adminRoutes from './admin.routes';
 import orderRoutes from './order.routes';
 import promotionRoutes from './promotion.routes';
 import voiceRoutes from './voice.routes';
+import vehicleRoutes from './vehicle.routes';
+import tripRoutes from './trip.routes';
 
 const router = Router();
 
@@ -17,6 +19,8 @@ router.use('/cart', cartRoutes);
 router.use('/orders', orderRoutes);
 router.use('/promotions', promotionRoutes);
 router.use('/voice', voiceRoutes);
+router.use('/vehicle-types', vehicleRoutes);
+router.use('/trips', tripRoutes);
 router.use('/admin', adminRoutes);
 
 export default router;

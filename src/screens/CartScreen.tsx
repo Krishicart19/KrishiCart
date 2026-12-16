@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { FONT_FAMILY, Text } from '../components/Typography';
@@ -6,7 +6,9 @@ import { PRODUCT_DULL } from '../config/productText';
 import { AddToCartControl } from '../components/AddToCartControl';
 import { sellingPrice } from '../utils/pricing';
 import { CartItem } from '../types/catalog';
-import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD, deliveryFeeFor } from '../config/delivery';
+import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD, STANDARD_VEHICLE_ID, estimateLoad, vehicleDeliveryFee, vehicleFits } from '../config/delivery';
+import { api, VehicleType } from '../api';
+import { vehicleIcon } from '../components/vehicleIcon';
 import { DeliveryPromiseLine } from '../components/DeliveryPromise';
 import { BackButton } from '../components/BackButton';
 import { FIRST_ORDER_COUPON, firstOrderDiscountFor } from '../config/coupons';
@@ -46,8 +48,17 @@ export function CartScreen({ cart, total, onChangeQuantity, onBack, onCheckout }
   const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const mrpTotal = cart.reduce((sum, item) => sum + item.quantity * Number(item.price), 0);
   const savings = mrpTotal - total;
+  // Heavy or large orders need a bigger vehicle than the two-wheeler; the cart shows the one checkout will suggest
+  // (the smallest that fits), which the customer can change there
+  const [vehicles, setVehicles] = useState<VehicleType[]>([]);
+  useEffect(() => {
+    api.getVehicleTypes().then(setVehicles).catch(() => setVehicles([]));
+  }, []);
+  const load = useMemo(() => estimateLoad(cart.map((item) => ({ name: item.name, unit: item.unit, quantity: item.quantity }))), [cart]);
+  const vehicle = vehicles.find((item) => vehicleFits(item, load)) ?? vehicles[vehicles.length - 1] ?? null;
+  const needsVehicle = vehicle !== null && vehicle.id !== STANDARD_VEHICLE_ID;
   // `total` is the items at selling price; the delivery fee (if any) comes on top, as the server charges it
-  const deliveryFee = deliveryFeeFor(total);
+  const deliveryFee = total > 0 ? vehicleDeliveryFee(vehicle, total) : 0;
   const coupon = useCoupon();
   const couponDiscount = coupon.applied && coupon.eligible !== false ? firstOrderDiscountFor(total) : 0;
   // Both come off automatically, in the same order the server applies them
@@ -71,7 +82,7 @@ export function CartScreen({ cart, total, onChangeQuantity, onBack, onCheckout }
       ) : (
         <>
           <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-            <FreeDeliveryProgress itemsTotal={total} />
+            {needsVehicle ? <VehicleNotice vehicle={vehicle!} fee={deliveryFee} /> : <FreeDeliveryProgress itemsTotal={total} />}
 
             {coupon.eligible !== false && (
               <CouponCard itemsTotal={total} applied={coupon.applied} onApply={() => coupon.setApplied(true)} onRemove={() => coupon.setApplied(false)} />
@@ -96,7 +107,7 @@ export function CartScreen({ cart, total, onChangeQuantity, onBack, onCheckout }
               {referralBonus > 0 && <BillLine label="Referral bonus 🎁" value={`− ${rupees(referralBonus)}`} highlight />}
               {creditUsed > 0 && <BillLine label="Krishi credit" value={`− ${rupees(creditUsed)}`} highlight />}
               {deliveryFee > 0
-                ? <BillLine label="Delivery" value={rupees(deliveryFee)} />
+                ? <BillLine label={needsVehicle ? `Delivery (${vehicle!.name})` : 'Delivery'} value={rupees(deliveryFee)} />
                 : <BillLine label="Delivery" value="FREE" struck={rupees(DELIVERY_FEE)} highlight />}
               <View style={styles.billDivider} />
               <BillLine label="To pay" value={rupees(toPay)} strong />
@@ -276,6 +287,25 @@ function FreeDeliveryProgress({ itemsTotal }: { itemsTotal: number }) {
         <Animated.View style={[styles.progressFill, unlocked && styles.progressFillUnlocked, { width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} />
       </View>
       {!unlocked && <Text style={styles.deliveryHint}>{rupees(DELIVERY_FEE)} delivery on orders below {rupees(FREE_DELIVERY_THRESHOLD)}</Text>}
+      <View style={styles.deliveryDivider} />
+      <DeliveryPromiseLine />
+    </View>
+  );
+}
+
+// In place of the free-delivery bar when the order is too heavy or large for a two-wheeler
+function VehicleNotice({ vehicle, fee }: { vehicle: VehicleType; fee: number }) {
+  return (
+    <View style={styles.deliveryCard}>
+      <View style={styles.deliveryTop}>
+        <View style={styles.deliveryIcon}>
+          <MaterialCommunityIcons name={vehicleIcon(vehicle.id)} size={20} color={DARK_GREEN} />
+        </View>
+        <Text style={styles.deliveryMessage}>
+          A big order! It comes by <Text style={styles.deliveryStrong}>{vehicle.name}</Text> for <Text style={styles.deliveryStrong}>{rupees(fee)}</Text>
+        </Text>
+      </View>
+      <Text style={styles.deliveryHint}>You can choose another vehicle at checkout.</Text>
       <View style={styles.deliveryDivider} />
       <DeliveryPromiseLine />
     </View>

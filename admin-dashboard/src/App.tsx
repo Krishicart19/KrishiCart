@@ -10,6 +10,9 @@ import { CategoryForm } from './pages/CategoryForm';
 import { Promotions } from './pages/Promotions';
 import { Orders } from './pages/Orders';
 import { Admins } from './pages/Admins';
+import { Drivers } from './pages/Drivers';
+import { Trips } from './pages/Trips';
+import { VehicleRates } from './pages/VehicleRates';
 
 function App() {
   return (
@@ -27,6 +30,9 @@ function App() {
             <Route path="categories/:id/edit" element={<CategoryForm />} />
             <Route path="orders" element={<Orders />} />
             <Route path="promotions" element={<Promotions />} />
+            <Route path="trips" element={<Trips />} />
+            <Route path="drivers" element={<Drivers />} />
+            <Route path="vehicle-rates" element={<VehicleRates />} />
             <Route path="admins" element={<Admins />} />
           </Route>
         </Routes>

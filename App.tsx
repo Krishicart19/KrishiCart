@@ -40,16 +40,18 @@ import { CheckoutOutcome, CheckoutStep, VoiceSystem } from './src/components/Voi
 import { SplashIntro } from './src/components/SplashIntro';
 import { HOME_SECTIONS } from './src/config/homeSections';
 import { DeliveryPromiseInline, DeliveryPromiseLine } from './src/components/DeliveryPromise';
-import { deliveryFeeFor } from './src/config/delivery';
+import { estimateLoad, vehicleDeliveryFee, vehicleFits } from './src/config/delivery';
 import { FIRST_ORDER_COUPON, firstOrderDiscountFor } from './src/config/coupons';
 import { CouponProvider, useCoupon } from './src/context/CouponContext';
 import { creditUsableFor, referralBonusFor } from './src/config/referrals';
 import { OrdersScreen } from './src/screens/OrdersScreen';
+import { NammaGadiScreen } from './src/screens/NammaGadiScreen';
+import { DeliveryVehiclePicker } from './src/components/DeliveryVehiclePicker';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { CartScreen } from './src/screens/CartScreen';
 import { OrderConfirmationScreen } from './src/screens/OrderConfirmationScreen';
 import { AD_SLIDES, AD_TILES, BOTTOM_AD_SLIDES, BOTTOM_AD_TILES, OFFER_AD_TILES, TICKER_MESSAGES } from './src/config/promotions';
-import { api, Order, CreateOrderResponse, HomePromotions, SavedAddress } from './src/api';
+import { api, Order, CreateOrderResponse, HomePromotions, SavedAddress, VehicleType } from './src/api';
 
 const CART_STORAGE_KEY = '@KrishiCart:cart';
 import { CartItem, Category, Product, ProductImage } from './src/types/catalog';
@@ -59,7 +61,7 @@ import { FlyToCartProvider, useFlyToCart } from './src/context/FlyToCartContext'
 import { AuthGate } from './src/screens/AuthGate';
 import { LanguageButton } from './src/components/LanguageButton';
 
-type Tab = 'home' | 'categories' | 'orders' | 'profile';
+type Tab = 'home' | 'categories' | 'gadi' | 'orders' | 'profile';
 
 function MainApp() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
@@ -624,6 +626,8 @@ function MainApp() {
         </View>
       )}
     </View>
+  ) : activeTab === 'gadi' ? (
+    <NammaGadiScreen onBack={() => { setActiveTab('home'); }} />
   ) : activeTab === 'orders' ? (
     <OrdersScreen onBack={() => { setActiveTab('home'); }} onReorder={reorder} productById={productById} />
   ) : (
@@ -1531,9 +1535,18 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
 }) {
   const { user, token } = useAuth();
   const [loading, setLoading] = useState(false);
-  // `total` is the items at selling price; the server adds the same delivery fee and takes off the same coupon
-  // discount in the order it creates
-  const deliveryFee = deliveryFeeFor(total);
+  // How the order comes: the vehicles the shop uses, and the one picked. Until the customer picks, the smallest that fits
+  const [vehicles, setVehicles] = useState<VehicleType[]>([]);
+  const [pickedVehicleId, setPickedVehicleId] = useState<string | null>(null);
+  useEffect(() => {
+    api.getVehicleTypes().then(setVehicles).catch(() => setVehicles([]));
+  }, []);
+  const load = useMemo(() => estimateLoad(cart.map((item) => ({ name: item.name, unit: item.unit, quantity: item.quantity }))), [cart]);
+  const picked = vehicles.find((vehicle) => vehicle.id === pickedVehicleId && vehicleFits(vehicle, load));
+  const deliveryVehicle = picked ?? vehicles.find((vehicle) => vehicleFits(vehicle, load)) ?? vehicles[vehicles.length - 1] ?? null;
+  // `total` is the items at selling price; the server adds the same delivery charge for the same vehicle and takes off
+  // the same coupon discount in the order it creates
+  const deliveryFee = total > 0 ? vehicleDeliveryFee(deliveryVehicle, total) : 0;
   const coupon = useCoupon();
   const couponDiscount = coupon.applied && coupon.eligible !== false ? firstOrderDiscountFor(total) : 0;
   const referralBonus = referralBonusFor(total, couponDiscount, coupon.referralBonus);
@@ -1643,6 +1656,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
         paymentMethod: selectedPaymentMethod,
         items: orderItems,
         couponCode: couponDiscount > 0 ? FIRST_ORDER_COUPON.code : undefined,
+        vehicleTypeId: deliveryVehicle?.id,
       });
 
       setOrder(result);
@@ -2002,7 +2016,7 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
             <Text style={checkoutStyles.totalValue}>₹{total}</Text>
           </View>
           <View style={checkoutStyles.totalRow}>
-            <Text style={styles.mutedText}>Delivery</Text>
+            <Text style={styles.mutedText}>Delivery{deliveryVehicle ? ` (${deliveryVehicle.name})` : ''}</Text>
             <Text style={deliveryFee > 0 ? checkoutStyles.totalValue : { color: '#2E7D32', fontWeight: '400' }}>{deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}</Text>
           </View>
           {couponDiscount > 0 && (
@@ -2074,13 +2088,17 @@ function CheckoutScreen({ cart, total, orderData, autopilot, onAutopilotStep, on
         ))}
       </View>
 
+      {vehicles.length > 0 && (
+        <DeliveryVehiclePicker vehicles={vehicles} load={load} itemsTotal={total} selectedId={deliveryVehicle?.id ?? null} onSelect={setPickedVehicleId} />
+      )}
+
       <View style={checkoutStyles.totalSection}>
         <View style={checkoutStyles.totalRow}>
           <Text style={styles.mutedText}>Subtotal</Text>
           <Text style={checkoutStyles.totalValue}>₹{total}</Text>
         </View>
         <View style={checkoutStyles.totalRow}>
-          <Text style={styles.mutedText}>Delivery</Text>
+          <Text style={styles.mutedText}>Delivery{deliveryVehicle ? ` (${deliveryVehicle.name})` : ''}</Text>
           <Text style={deliveryFee > 0 ? checkoutStyles.totalValue : { color: '#2E7D32', fontWeight: '400' }}>{deliveryFee > 0 ? `₹${deliveryFee}` : 'FREE'}</Text>
         </View>
         {couponDiscount > 0 && (
@@ -2401,12 +2419,19 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
   );
 }
 
+type MaterialIconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+
 // Every tab has a rounded background behind its icon and label: pale with an outline icon when idle, soft gold with a
-// filled dark green icon when selected
-const NAV_TABS: { key: Tab; icon: IoniconName; activeIcon: IoniconName; label: string }[] = [
-  { key: 'home', icon: 'home-outline', activeIcon: 'home', label: 'Home' },
-  { key: 'categories', icon: 'grid-outline', activeIcon: 'grid', label: 'Categories' },
-  { key: 'orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle', label: 'Orders' },
+// filled dark green icon when selected. NammaGadi (book a goods vehicle) uses a truck, which Ionicons doesn't have
+type NavTab = { key: Tab; label: string } & (
+  | { family: 'ionicons'; icon: IoniconName; activeIcon: IoniconName }
+  | { family: 'material'; icon: MaterialIconName; activeIcon: MaterialIconName }
+);
+const NAV_TABS: NavTab[] = [
+  { key: 'home', family: 'ionicons', icon: 'home-outline', activeIcon: 'home', label: 'Home' },
+  { key: 'categories', family: 'ionicons', icon: 'grid-outline', activeIcon: 'grid', label: 'Categories' },
+  { key: 'gadi', family: 'material', icon: 'truck-outline', activeIcon: 'truck', label: 'NammaGadi' },
+  { key: 'orders', family: 'ionicons', icon: 'bag-handle-outline', activeIcon: 'bag-handle', label: 'Orders' },
 ];
 const navNativeDriver = Platform.OS !== 'web';
 
@@ -2422,7 +2447,7 @@ function BottomNavigation({ activeTab, onChange }: { activeTab: Tab; onChange: (
 
 // A tab that shrinks a little while pressed. When it becomes the selected one, its gold background grows in from the middle
 // and the icon gives one gentle bounce; when it loses the selection the gold fades away
-function NavTabButton({ tab, active, onPress }: { tab: typeof NAV_TABS[number]; active: boolean; onPress: () => void }) {
+function NavTabButton({ tab, active, onPress }: { tab: NavTab; active: boolean; onPress: () => void }) {
   const press = useRef(new Animated.Value(0)).current;
   const on = useRef(new Animated.Value(active ? 1 : 0)).current;
   const bounce = useRef(new Animated.Value(1)).current;
@@ -2442,9 +2467,13 @@ function NavTabButton({ tab, active, onPress }: { tab: typeof NAV_TABS[number]; 
       <Animated.View style={[styles.navTile, { transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) }] }]}>
         <Animated.View style={[styles.navActivePill, { opacity: on, transform: [{ scaleX: on.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) }] }]} />
         <Animated.View style={{ transform: [{ scale: bounce }] }}>
-          <Ionicons name={active ? tab.activeIcon : tab.icon} size={24} color={active ? '#173B2B' : '#7A8A82'} />
+          {tab.family === 'material' ? (
+            <MaterialCommunityIcons name={active ? tab.activeIcon : tab.icon} size={24} color={active ? '#173B2B' : '#7A8A82'} />
+          ) : (
+            <Ionicons name={active ? tab.activeIcon : tab.icon} size={24} color={active ? '#173B2B' : '#7A8A82'} />
+          )}
         </Animated.View>
-        <Text style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
+        <Text numberOfLines={1} style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
       </Animated.View>
     </Pressable>
   );

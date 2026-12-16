@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Typography';
 import * as Clipboard from 'expo-clipboard';
 import { BackButton } from '../components/BackButton';
 import { PullToRefresh } from '../components/PullToRefresh';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { vehicleIcon } from '../components/vehicleIcon';
 
 import { api, Order } from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -334,10 +335,36 @@ function OrderCard({ order, expanded, copied, productById, onToggle, onCopyId, o
             </View>
           </View>
 
+          {(order.vehicleName || order.driver) && (
+            <>
+              <Text style={styles.detailsHeading}>Delivery vehicle</Text>
+              <View style={styles.addressBox}>
+                <MaterialCommunityIcons name={vehicleIcon(order.vehicleTypeId)} size={20} color={BLUE} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.addressName}>{order.vehicleName ?? 'Vehicle'}</Text>
+                  <Text style={styles.addressText}>
+                    {order.driver ? `${order.driver.name} · ${order.driver.vehicleNumber}` : onItsWay ? 'The shop will assign a driver' : ''}
+                  </Text>
+                </View>
+                {order.driver && onItsWay && (
+                  <Pressable
+                    onPress={() => Linking.openURL(`tel:+91${order.driver!.mobile}`).catch(() => {})}
+                    style={styles.callDriver}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Call ${order.driver.name}`}
+                  >
+                    <Ionicons name="call" size={14} color={DARK} />
+                    <Text style={styles.callDriverText}>Call</Text>
+                  </Pressable>
+                )}
+              </View>
+            </>
+          )}
+
           <Text style={styles.detailsHeading}>Bill</Text>
           <View style={styles.billBox}>
             <BillRow label="Item total" value={rupees(subtotal)} />
-            <BillRow label="Delivery" value={delivery > 0 ? rupees(delivery) : 'FREE'} valueColor={delivery > 0 ? undefined : BLUE} />
+            <BillRow label={order.vehicleName ? `Delivery (${order.vehicleName})` : 'Delivery'} value={delivery > 0 ? rupees(delivery) : 'FREE'} valueColor={delivery > 0 ? undefined : BLUE} />
             {couponDiscount > 0 && <BillRow label={`Coupon${order.couponCode ? ` (${order.couponCode})` : ''}`} value={`− ${rupees(couponDiscount)}`} valueColor={BLUE} />}
             {referralBonus > 0 && <BillRow label="Referral bonus" value={`− ${rupees(referralBonus)}`} valueColor={BLUE} />}
             {creditUsed > 0 && <BillRow label="Krishi credit" value={`− ${rupees(creditUsed)}`} valueColor={BLUE} />}
@@ -498,7 +525,9 @@ const styles = StyleSheet.create({
   itemMeta: { color: MUTED, fontSize: 12, marginTop: 2 },
   itemTotal: { color: DARK, fontSize: 13, fontWeight: '700' },
 
-  addressBox: { backgroundColor: PAGE, borderRadius: 12, flexDirection: 'row', gap: 8, padding: 10 },
+  addressBox: { alignItems: 'center', backgroundColor: PAGE, borderRadius: 12, flexDirection: 'row', gap: 8, padding: 10 },
+  callDriver: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 999, flexDirection: 'row', gap: 5, paddingHorizontal: 12, paddingVertical: 7 },
+  callDriverText: { color: DARK, fontSize: 13, fontWeight: '700' },
   addressName: { color: DARK, fontSize: 13, fontWeight: '700' },
   addressText: { color: MUTED, fontSize: 12, lineHeight: 17, marginTop: 2 },
 

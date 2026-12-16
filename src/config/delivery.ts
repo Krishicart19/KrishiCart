@@ -1,5 +1,5 @@
 // Delivery charges and the delivery promise shown across the app.
-// The fee rule must match backend/src/services/order.service.ts, which adds the same fee to the order total.
+// The rules must match backend/src/services/deliveryVehicle.service.ts, which charges the same when the order is placed.
 
 export const FREE_DELIVERY_THRESHOLD = 499;
 export const DELIVERY_FEE = 40;
@@ -7,10 +7,44 @@ export const DELIVERY_FEE = 40;
 // Orders placed before this hour (24-hour clock, device time) are delivered the next day; later ones the day after
 export const NEXT_DAY_CUTOFF_HOUR = 20;
 
-// Free once the items (at selling price) reach the threshold; an empty cart has nothing to deliver
+// Free once the items (at selling price) reach the threshold; an empty cart has nothing to deliver.
+// This is the two-wheeler's charge; a bigger vehicle chosen at checkout costs its base fare instead
 export function deliveryFeeFor(itemsTotal: number): number {
   if (itemsTotal <= 0) return 0;
   return itemsTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+}
+
+// Small orders go by two-wheeler with the rule above
+export const STANDARD_VEHICLE_ID = 'two-wheeler';
+
+export type Load = { weightKg: number; bulky: boolean };
+
+// Weight from units such as "50 kg bag" or "20 litre bucket" (a litre counted as 1 kg). Boards and sheets
+// ("8 x 4 ft sheet") and water tanks can't go on a two-wheeler, whatever they weigh
+export function estimateLoad(items: { name: string; unit?: string | null; quantity: number }[]): Load {
+  let weightKg = 0;
+  let bulky = false;
+  for (const item of items) {
+    const unit = (item.unit ?? '').toLowerCase();
+    const name = item.name.toLowerCase();
+    if (/\bsheet\b|\d\s*ft\b/.test(unit) || /\btank\b/.test(name)) bulky = true;
+    const kg = unit.match(/(\d+(?:\.\d+)?)\s*kg\b/);
+    const litres = unit.match(/(\d+(?:\.\d+)?)\s*(?:l|litre|litres|liter|liters|ltr)\b/);
+    const each = kg ? Number(kg[1]) : litres && !/\btank\b/.test(name) ? Number(litres[1]) : 0;
+    weightKg += each * item.quantity;
+  }
+  return { weightKg: Math.round(weightKg), bulky };
+}
+
+export function vehicleFits(vehicle: { id: string; maxWeightKg: number }, load: Load): boolean {
+  if (load.bulky && vehicle.id === STANDARD_VEHICLE_ID) return false;
+  return vehicle.maxWeightKg <= 0 || load.weightKg <= vehicle.maxWeightKg;
+}
+
+// What delivering the order by this vehicle costs; null vehicle (none set up) uses the two-wheeler rule
+export function vehicleDeliveryFee(vehicle: { id: string; baseFare: number } | null, itemsTotal: number): number {
+  if (!vehicle || vehicle.id === STANDARD_VEHICLE_ID) return deliveryFeeFor(itemsTotal);
+  return Math.round(vehicle.baseFare);
 }
 
 export type DeliveryPromise = {

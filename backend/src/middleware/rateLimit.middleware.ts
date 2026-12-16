@@ -63,6 +63,9 @@ export const resetPasswordLimiter = attemptsPerIp(20, FIFTEEN_MINUTES);
 // Password changes go through profile update, so they get the same cap as sign-in guesses
 export const profileUpdateLimiter = attemptsPerIp(20, FIFTEEN_MINUTES);
 // Writing or editing reviews; generous for real customers, a wall for scripts
+// NammaGadi bookings
+export const tripBookingLimiter = attemptsPerIp(30, FIFTEEN_MINUTES);
+
 export const reviewLimiter = attemptsPerIp(30, FIFTEEN_MINUTES);
 // Understanding speech is heavy work for the server. The app listens all the way to payment, also while the customer talks
 // to someone else, so this leaves room for a sentence every three seconds

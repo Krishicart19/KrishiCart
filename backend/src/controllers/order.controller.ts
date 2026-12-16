@@ -27,7 +27,7 @@ export const OrderController = {
   async create(req: Request, res: Response): Promise<void> {
     try {
       // Any userId, price or total in the body is ignored: the order belongs to the signed-in customer and is priced on the server
-      const { userName, userMobile, deliveryAddress, pinCode, paymentMethod = 'UPI', items, couponCode } = req.body;
+      const { userName, userMobile, deliveryAddress, pinCode, paymentMethod = 'UPI', items, couponCode, vehicleTypeId } = req.body;
 
       if (!userName || !userMobile || !deliveryAddress || !pinCode || !Array.isArray(items) || !items.length) {
         res.status(400).json({ error: 'Missing required fields' });
@@ -47,6 +47,7 @@ export const OrderController = {
         pinCode,
         paymentMethod,
         couponCode: typeof couponCode === 'string' && couponCode.trim() ? couponCode : undefined,
+        vehicleTypeId: typeof vehicleTypeId === 'string' && vehicleTypeId ? vehicleTypeId : undefined,
         items: items.map((item: any) => ({ productId: item?.productId, quantity: item?.quantity, selectedVariants: item?.selectedVariants })),
       });
 
@@ -164,6 +165,24 @@ export const OrderController = {
 
 // Admin Order Controller
 export const AdminOrderController = {
+  async assignDriver(req: Request, res: Response): Promise<void> {
+    try {
+      const id = parseInt(req.params.id);
+      const order = Number.isNaN(id) ? null : await OrderService.assignDriver(id, req.body?.driverId);
+      if (!order) {
+        res.status(404).json({ error: 'Order not found' });
+        return;
+      }
+      res.json(order);
+    } catch (error) {
+      if (error instanceof OrderValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({ error: 'Failed to assign the driver' });
+    }
+  },
+
   async getAll(req: Request, res: Response): Promise<void> {
     try {
       const { paymentStatus, orderStatus } = req.query;

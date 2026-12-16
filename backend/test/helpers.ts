@@ -15,6 +15,7 @@ import request from 'supertest';
 import { AppDataSource } from '../src/config/database';
 import { createApp } from '../src/app';
 import { SmsService } from '../src/services/sms.service';
+import { STARTING_VEHICLE_TYPES } from '../src/migrations/1726600000025-CreateDriversAndVehicleTypes';
 
 export const app = createApp();
 
@@ -73,6 +74,16 @@ export async function resetData(): Promise<void> {
   assertTestDatabase(name);
   await AppDataSource.query('TRUNCATE users, admins, orders, order_items, cart_items, reviews, password_resets, login_codes RESTART IDENTITY CASCADE');
   await AppDataSource.query('UPDATE products SET review_count = 0, stock = 0');
+  // Trips and drivers go; vehicle types go back to the starting list and rates
+  await AppDataSource.query('TRUNCATE trips, drivers RESTART IDENTITY CASCADE');
+  await AppDataSource.query('DELETE FROM vehicle_types WHERE NOT (id = ANY($1))', [STARTING_VEHICLE_TYPES.map((vehicle) => vehicle.id)]);
+  for (const vehicle of STARTING_VEHICLE_TYPES) {
+    await AppDataSource.query(
+      `UPDATE vehicle_types SET name = $2, capacity = $3, max_weight_kg = $4, base_fare = $5, base_km = $6, per_km_rate = $7, sort_order = $8, is_active = true
+       WHERE id = $1`,
+      [vehicle.id, vehicle.name, vehicle.capacity, vehicle.maxWeightKg, vehicle.baseFare, vehicle.baseKm, vehicle.perKmRate, vehicle.sortOrder],
+    );
+  }
 }
 
 let nextMobile = 7000000000;
