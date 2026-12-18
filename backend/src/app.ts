@@ -6,6 +6,8 @@ import path from 'path';
 import { env } from './config/env';
 import routes from './routes';
 
+export const PRODUCT_IMPORT_PATH = '/api/admin/products/import';
+
 // The Express app with all middleware and routes, but not listening yet: index.ts starts it on a port,
 // and the tests drive it directly
 export function createApp() {
@@ -24,7 +26,10 @@ export function createApp() {
   app.use(cors({
     origin: env.corsOrigins,
   }));
-  app.use(express.json({ limit: '100kb' }));
+  // The bulk product upload carries a whole sheet, so it is parsed with a larger limit in the admin routes,
+  // after the admin's sign-in is checked; everything else keeps the small limit
+  const smallJson = express.json({ limit: '100kb' });
+  app.use((req, res, next) => (req.path === PRODUCT_IMPORT_PATH ? next() : smallJson(req, res, next)));
   app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
   app.get('/', (req, res) => {

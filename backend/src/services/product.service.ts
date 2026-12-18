@@ -29,6 +29,7 @@ export const ProductService = {
       .createQueryBuilder('product')
       .where('LOWER(product.name) LIKE LOWER(:query)', { query: `%${query}%` })
       .orWhere('LOWER(product.description) LIKE LOWER(:query)', { query: `%${query}%` })
+      .orWhere('LOWER(product.brand) LIKE LOWER(:query)', { query: `%${query}%` })
       .orderBy('product.name', 'ASC')
       .getMany();
   },

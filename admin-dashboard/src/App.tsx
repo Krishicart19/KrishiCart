@@ -5,6 +5,7 @@ import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Products } from './pages/Products';
 import { ProductForm } from './pages/ProductForm';
+import { ImportProducts } from './pages/ImportProducts';
 import { Categories } from './pages/Categories';
 import { CategoryForm } from './pages/CategoryForm';
 import { Promotions } from './pages/Promotions';
@@ -25,6 +26,7 @@ function App() {
             <Route index element={<Dashboard />} />
             <Route path="products" element={<Products />} />
             <Route path="products/new" element={<ProductForm />} />
+            <Route path="products/import" element={<ImportProducts />} />
             <Route path="products/:id/edit" element={<ProductForm />} />
             <Route path="categories" element={<Categories />} />
             <Route path="categories/new" element={<CategoryForm />} />

@@ -19,6 +19,8 @@ export interface CreateProductData {
   discount?: number;
   imageUrl?: string;
   variants?: string;
+  brand?: string | null;
+  specifications?: string | null;
 }
 
 export const AdminProductService = {
@@ -37,7 +39,7 @@ export const AdminProductService = {
     }
 
     if (options?.search) {
-      query.andWhere('(LOWER(product.name) LIKE LOWER(:search) OR LOWER(product.description) LIKE LOWER(:search))',
+      query.andWhere('(LOWER(product.name) LIKE LOWER(:search) OR LOWER(product.description) LIKE LOWER(:search) OR LOWER(product.brand) LIKE LOWER(:search))',
         { search: `%${options.search}%` });
     }
 

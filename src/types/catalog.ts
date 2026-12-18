@@ -32,6 +32,14 @@ export type Product = {
   stock?: number;
   // Number of customer reviews; when above 0, `rating` is their average
   reviewCount?: number;
+  brand?: string;
+  specifications?: ProductSpecification[];
+};
+
+// One row of the product page's Specifications table, e.g. Grade: OPC 53
+export type ProductSpecification = {
+  label: string;
+  value: string;
 };
 
 export type CartItem = Product & {

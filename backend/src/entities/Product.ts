@@ -51,6 +51,13 @@ export class Product {
   @Column({ type: 'text', nullable: true })
   variants: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  brand: string | null;
+
+  // JSON list of { label, value } pairs shown as a table on the product page, e.g. Grade: OPC 53
+  @Column({ type: 'text', nullable: true })
+  specifications: string | null;
+
   @OneToMany(() => ProductImage, (image) => image.product)
   images: ProductImage[];
 }

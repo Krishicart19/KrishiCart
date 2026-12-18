@@ -1,7 +1,7 @@
 import type { AdTileConfig, PromoBannerConfig } from '../config/promotions';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { Category, Product, ProductImage } from '../types/catalog';
+import { Category, Product, ProductImage, ProductSpecification } from '../types/catalog';
 
 // On a phone, reach the backend on the same computer Expo Go loaded the app from (hostUri is e.g. "10.198.160.24:8081"),
 // so it keeps working when that computer's IP changes. Web runs on the computer itself, so it uses localhost.
@@ -34,7 +34,23 @@ type APIProduct = {
   variants?: string;
   stock?: number;
   reviewCount?: number;
+  brand?: string | null;
+  // JSON list of { label, value }
+  specifications?: string | null;
 };
+
+// Specifications come as JSON text; anything unreadable is left out rather than breaking the product page
+function parseSpecifications(text?: string | null): ProductSpecification[] {
+  if (!text) return [];
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list)
+      ? list.filter((item) => item && typeof item.label === 'string' && typeof item.value === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 // A goods vehicle customers can book on NammaGadi: baseFare covers the first baseKm, then perKmRate per km
 export type VehicleType = {
@@ -171,6 +187,8 @@ const mapProduct = (p: APIProduct): Product => ({
   variants: p.variants,
   stock: p.stock ?? 0,
   reviewCount: p.reviewCount ?? 0,
+  brand: p.brand || undefined,
+  specifications: parseSpecifications(p.specifications),
 });
 
 async function signInRequest(path: 'signup' | 'signin', body: object, problem: string): Promise<AuthResponse | null> {

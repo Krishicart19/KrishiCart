@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import { AdminAuthController } from '../controllers/admin.auth.controller';
@@ -85,6 +86,8 @@ router.get('/products', AdminProductController.getAll);
 router.get('/products/stats', AdminProductController.getStats);
 router.get('/products/:id', AdminProductController.getById);
 router.post('/products', AdminProductController.create);
+// A whole sheet of products, so a bigger body than the 100kb allowed elsewhere (see app.ts)
+router.post('/products/import', express.json({ limit: '5mb' }), AdminProductController.importRows);
 router.put('/products/:id', AdminProductController.update);
 router.delete('/products/:id', AdminProductController.delete);
 router.patch('/products/:id/stock', AdminProductController.updateStock);

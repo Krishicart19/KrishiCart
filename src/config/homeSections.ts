@@ -19,12 +19,17 @@ export const HOME_SECTIONS: HomeSection[] = [
       { categoryId: 'plywood', name: 'Plywood & Boards' },
       { categoryId: 'adhesive', name: 'Adhesives & Sealants' },
       { categoryId: 'tools', name: 'Power & Hand Tools' },
+      // Added by migration 1726600000029 and starts without products
+      { categoryId: 'safety-workwear', name: 'Safety & Workwear' },
     ],
   },
   {
     title: 'Electrical, Lighting & Appliances',
     tiles: [
       { categoryId: 'wires', name: 'Wires, MCB & Electrical Supplies' },
+      // These two were added by migration 1726600000029 and start without products
+      { categoryId: 'switches-sockets', name: 'Switches & Sockets' },
+      { categoryId: 'conduits', name: 'Electrical Conduits & Accessories' },
       { categoryId: 'lighting', name: 'Lighting' },
       // These two were added by migration 1726600000020 and start without products
       { categoryId: 'cctv-networking', name: 'CCTV & Networking' },

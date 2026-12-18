@@ -47,6 +47,7 @@ import { CreateDriversAndVehicleTypes1726600000025 } from '../migrations/1726600
 import { CreateTrips1726600000026 } from '../migrations/1726600000026-CreateTrips';
 import { AddOrderVehicle1726600000027 } from '../migrations/1726600000027-AddOrderVehicle';
 import { AddRoutesAndPlaces1726600000028 } from '../migrations/1726600000028-AddRoutesAndPlaces';
+import { AddBrandSpecsAndCategories1726600000029 } from '../migrations/1726600000029-AddBrandSpecsAndCategories';
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
@@ -58,7 +59,7 @@ export const AppDataSource = new DataSource({
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
   entities: [Category, Product, CartItem, User, Admin, ProductImage, Order, OrderItem, Promotion, PasswordReset, Review, LoginCode, VehicleType, Driver, Trip, Place, RouteStop],
-  migrations: [CreateTables1726600000000, SeedData1726600000001, CreateUsersTable1726600000002, CreateAdminTables1726600000003, AddDiscountColumn1726600000004, AddImageUrlColumns1726600000005, AddSizesColumn1726600000006, CreateOrdersTables1726600000007, AddCategoryParent1726600000008, CreatePromotions1726600000009, AddBottomAdTiles1726600000010, AddMoreAdTiles1726600000011, AddOfferTiles1726600000012, UniqueMobileNumber1726600000013, AddTokenVersion1726600000014, CreatePasswordResets1726600000015, CreateReviews1726600000016, AddOrderCoupon1726600000017, AddReferrals1726600000018, CreateLoginCodes1726600000019, AddCctvAndAppliances1726600000020, AddKitchenSinks1726600000021, NewCategoryTree1726600000022, AddCategorySortOrder1726600000023, ReplaceFarmAds1726600000024, CreateDriversAndVehicleTypes1726600000025, CreateTrips1726600000026, AddOrderVehicle1726600000027, AddRoutesAndPlaces1726600000028],
+  migrations: [CreateTables1726600000000, SeedData1726600000001, CreateUsersTable1726600000002, CreateAdminTables1726600000003, AddDiscountColumn1726600000004, AddImageUrlColumns1726600000005, AddSizesColumn1726600000006, CreateOrdersTables1726600000007, AddCategoryParent1726600000008, CreatePromotions1726600000009, AddBottomAdTiles1726600000010, AddMoreAdTiles1726600000011, AddOfferTiles1726600000012, UniqueMobileNumber1726600000013, AddTokenVersion1726600000014, CreatePasswordResets1726600000015, CreateReviews1726600000016, AddOrderCoupon1726600000017, AddReferrals1726600000018, CreateLoginCodes1726600000019, AddCctvAndAppliances1726600000020, AddKitchenSinks1726600000021, NewCategoryTree1726600000022, AddCategorySortOrder1726600000023, ReplaceFarmAds1726600000024, CreateDriversAndVehicleTypes1726600000025, CreateTrips1726600000026, AddOrderVehicle1726600000027, AddRoutesAndPlaces1726600000028, AddBrandSpecsAndCategories1726600000029],
   migrationsTableName: 'typeorm_migrations',
 });
 

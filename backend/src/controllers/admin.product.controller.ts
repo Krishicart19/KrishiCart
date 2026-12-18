@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { AdminProductService } from '../services/admin.product.service';
+import { AdminProductImportService } from '../services/admin.product.import.service';
+import { normaliseBrand, normaliseSpecifications } from '../services/productSpecs';
 
 export const AdminProductController = {
   async getAll(req: Request, res: Response): Promise<void> {
@@ -36,7 +38,7 @@ export const AdminProductController = {
 
   async create(req: Request, res: Response): Promise<void> {
     try {
-      const { id, categoryId, name, unit, price, rating, emoji, color, description, stock, discount, imageUrl, variants } = req.body;
+      const { id, categoryId, name, unit, price, rating, emoji, color, description, stock, discount, imageUrl, variants, brand, specifications } = req.body;
 
       if (!id || !categoryId || !name || price === undefined) {
         res.status(400).json({ error: 'ID, categoryId, name, and price are required' });
@@ -57,6 +59,8 @@ export const AdminProductController = {
         discount: discount ? parseInt(discount) : 0,
         imageUrl,
         variants: variants || null,
+        brand: normaliseBrand(brand),
+        specifications: normaliseSpecifications(specifications),
       });
 
       res.status(201).json(product);
@@ -68,7 +72,7 @@ export const AdminProductController = {
 
   async update(req: Request, res: Response): Promise<void> {
     try {
-      const { categoryId, name, unit, price, rating, emoji, color, description, stock, discount, imageUrl, variants } = req.body;
+      const { categoryId, name, unit, price, rating, emoji, color, description, stock, discount, imageUrl, variants, brand, specifications } = req.body;
 
       const updateData: any = {};
       if (categoryId !== undefined) updateData.categoryId = categoryId;
@@ -83,6 +87,8 @@ export const AdminProductController = {
       if (discount !== undefined) updateData.discount = parseInt(discount);
       if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
       if (variants !== undefined) updateData.variants = variants;
+      if (brand !== undefined) updateData.brand = normaliseBrand(brand);
+      if (specifications !== undefined) updateData.specifications = normaliseSpecifications(specifications);
 
       const product = await AdminProductService.update(req.params.id, updateData);
 
@@ -132,6 +138,18 @@ export const AdminProductController = {
       res.json(product);
     } catch (error) {
       res.status(500).json({ error: 'Failed to update stock' });
+    }
+  },
+
+  // Bulk upload from a sheet: { rows, dryRun }. With dryRun the rows are only checked, so the dashboard can show
+  // what would be added, updated or refused before anything is saved
+  async importRows(req: Request, res: Response): Promise<void> {
+    try {
+      const { rows, dryRun } = req.body ?? {};
+      res.json(await AdminProductImportService.run(rows, dryRun !== false));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to import products';
+      res.status(400).json({ error: message });
     }
   },
 

@@ -55,7 +55,7 @@ import { AD_SLIDES, AD_TILES, BOTTOM_AD_SLIDES, BOTTOM_AD_TILES, OFFER_AD_TILES,
 import { api, Order, CreateOrderResponse, HomePromotions, SavedAddress, VehicleType } from './src/api';
 
 const CART_STORAGE_KEY = '@KrishiCart:cart';
-import { CartItem, Category, Product, ProductImage } from './src/types/catalog';
+import { CartItem, Category, Product, ProductImage, ProductSpecification } from './src/types/catalog';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { SavedProductsProvider, useSavedProducts } from './src/context/SavedProductsContext';
 import { FlyToCartProvider, useFlyToCart } from './src/context/FlyToCartContext';
@@ -1183,7 +1183,7 @@ function CategoriesScreen({ mode, covered, onHeaderHeight, cart, onOpenProfile, 
   const matchingProducts = searchingProducts
     ? products.filter((product) => {
         const searchWords = searchText.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
-        const productText = (searchable(product.name) + ' ' + product.description).toLowerCase();
+        const productText = (searchable(product.name) + ' ' + product.description + ' ' + (product.brand ?? '')).toLowerCase();
         return searchWords.every((word) => productText.includes(word));
       })
     : [];
@@ -1417,10 +1417,10 @@ const CategoryItemsScreen = memo(function CategoryItemsScreen(props: CategoryIte
     if (words.length === 0) return null;
 
     const categoryById = new Map(props.categories.map((category) => [category.id, category]));
-    // Every typed word must appear in the product's name, description or category name
+    // Every typed word must appear in the product's name, description, brand or category name
     const matches = (product: Product) => {
       const category = categoryById.get(product.categoryId);
-      const haystack = [searchable(product.name), product.description, searchable(category?.name ?? '')].join(' ').toLowerCase();
+      const haystack = [searchable(product.name), product.description, product.brand ?? '', searchable(category?.name ?? '')].join(' ').toLowerCase();
       return words.every((word) => haystack.includes(word));
     };
 
@@ -2388,6 +2388,7 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
         )}
 
         <View style={styles.detailContent}>
+          {rated.brand ? <Text style={styles.detailBrand}>{rated.brand}</Text> : null}
           <Text style={styles.detailName}>{product.name}</Text>
           <Text style={styles.unit}>{product.unit}</Text>
 
@@ -2436,6 +2437,8 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
 
           <Text style={styles.description}>{product.description}</Text>
 
+          <SpecificationsTable specifications={rated.specifications ?? []} />
+
           <ReviewsSection productId={product.id} onReviewSaved={refreshRating} />
 
           <View style={styles.similarSection}>
@@ -2478,6 +2481,24 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
             onChangeQuantity={(change) => onChangeQuantity(product.id, change)}
           />
         </View>
+      </View>
+    </View>
+  );
+}
+
+// The product's details as a two-column table with light stripes; hidden when the shop has not filled any in
+function SpecificationsTable({ specifications }: { specifications: ProductSpecification[] }) {
+  if (!specifications.length) return null;
+  return (
+    <View style={styles.specSection}>
+      <Text style={styles.variantSectionTitle}>Specifications</Text>
+      <View style={styles.specTable}>
+        {specifications.map((spec, index) => (
+          <View key={`${spec.label}-${index}`} style={[styles.specRow, index % 2 === 0 && styles.specRowStriped, index > 0 && styles.specRowDivider]}>
+            <Text style={styles.specLabel}>{spec.label}</Text>
+            <Text style={styles.specValue}>{spec.value}</Text>
+          </View>
+        ))}
       </View>
     </View>
   );
@@ -2746,6 +2767,15 @@ const styles = StyleSheet.create({
   detailRating: { color: '#D9961A', fontSize: 14, fontWeight: '600', marginTop: 8 },
   detailLowStock: { color: '#C62828', fontSize: 13, fontWeight: '700', marginTop: 6 },
   description: { color: PRODUCT_DULL, fontSize: 15, lineHeight: 24, marginTop: 12 },
+  // Small brand name above the product name, e.g. UltraTech
+  detailBrand: { color: '#2459D6', fontSize: 13, fontWeight: '700', letterSpacing: 0.3, marginBottom: 2, textTransform: 'uppercase' },
+  specSection: { borderTopColor: '#E8E8E8', borderTopWidth: 1, marginTop: 16, paddingTop: 16 },
+  specTable: { borderColor: '#E8EDF2', borderRadius: 12, borderWidth: 1, overflow: 'hidden' },
+  specRow: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 10 },
+  specRowStriped: { backgroundColor: '#F6F8FA' },
+  specRowDivider: { borderTopColor: '#EEF1F4', borderTopWidth: 1 },
+  specLabel: { color: PRODUCT_DULL, flex: 2, fontSize: 13, paddingRight: 10 },
+  specValue: { color: PRODUCT_MAIN, flex: 3, fontSize: 13, fontWeight: '600' },
   similarSection: { borderTopColor: '#EEF1F4', borderTopWidth: 1, marginTop: 20, paddingTop: 16 },
   // Chips under the Home search bar while it is focused and empty
   recentSearches: { marginTop: 10 },

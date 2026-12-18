@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { SheetRow } from '../catalog/productSheet';
 
 const API_BASE = '/api/admin';
 
@@ -56,6 +57,9 @@ export type Product = {
   imageUrl?: string;
   // JSON of the option groups; null when the product has none (and sent as null to remove them)
   variants?: string | null;
+  brand?: string | null;
+  // JSON list of { label, value }, shown as the Specifications table in the app; null when there are none
+  specifications?: string | null;
   category?: Category;
   images?: ProductImage[];
 };
@@ -66,6 +70,14 @@ export function sellingPrice(product: Pick<Product, 'price' | 'discount'>): numb
   const price = Number(product.price);
   return discount > 0 ? Math.round(price * (1 - discount / 100)) : price;
 }
+
+export type ImportSummary = {
+  dryRun: boolean;
+  created: number;
+  updated: number;
+  failed: number;
+  results: { row: number; id: string; name: string; action: 'create' | 'update' | 'error'; errors: string[] }[];
+};
 
 export type ProductImage = {
   id: number;
@@ -319,6 +331,18 @@ export const adminApi = {
   async updateProduct(id: string, product: Partial<Product>) {
     const { data } = await api.put<Product>(`/products/${id}`, product);
     return data;
+  },
+
+  // Bulk upload: with dryRun the rows are only checked; without it the good rows are saved
+  async importProducts(rows: SheetRow[], dryRun: boolean) {
+    const { data } = await api.post<ImportSummary>('/products/import', { rows, dryRun });
+    return data;
+  },
+
+  // Every product at once, for the sheet download
+  async getAllProducts() {
+    const { data } = await api.get<{ products: Product[] }>('/products', { params: { page: 1, limit: 10000 } });
+    return data.products;
   },
 
   async deleteProduct(id: string) {

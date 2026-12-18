@@ -3,6 +3,8 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeftIcon, PhotoIcon, XMarkIcon, PlusIcon } from '@heroicons/react/24/outline';
 import { adminApi, sellingPrice } from '../api/adminApi';
 import type { Category, ProductImage } from '../api/adminApi';
+import { parseSpecs } from '../catalog/productSheet';
+import { specsFor } from '../catalog/specTemplates';
 
 type VariantGroup = {
   name: string;
@@ -34,8 +36,11 @@ export function ProductForm() {
     stock: '0',
     discount: '0',
     imageUrl: '',
+    brand: '',
   });
 
+  // Rows of the Specifications table in the app; an empty row is left out when saving
+  const [specs, setSpecs] = useState<{ label: string; value: string }[]>([]);
   const [variants, setVariants] = useState<VariantGroup[]>([]);
   const [newVariantName, setNewVariantName] = useState('');
   const [newOptionInputs, setNewOptionInputs] = useState<Record<number, string>>({});
@@ -63,7 +68,9 @@ export function ProductForm() {
             stock: String(product.stock || 0),
             discount: String(product.discount || 0),
             imageUrl: product.imageUrl || '',
+            brand: product.brand || '',
           });
+          setSpecs(parseSpecs(product.specifications));
           if (product.imageUrl) {
             setMainImagePreview(product.imageUrl);
           }
@@ -184,6 +191,24 @@ export function ProductForm() {
     return Object.keys(obj).length > 0 ? JSON.stringify(obj) : null;
   };
 
+  const updateSpec = (index: number, part: 'label' | 'value', text: string) => {
+    setSpecs((rows) => rows.map((row, i) => (i === index ? { ...row, [part]: text } : row)));
+  };
+
+  // Adds the usual rows for this kind of product that the form doesn't have yet, with empty values to fill in
+  const addSuggestedSpecs = () => {
+    setSpecs((rows) => {
+      const have = new Set(rows.map((row) => row.label.trim().toLowerCase()));
+      const missing = specsFor(formData.categoryId).filter((label) => !have.has(label.toLowerCase()));
+      return [...rows.filter((row) => row.label.trim() || row.value.trim()), ...missing.map((label) => ({ label, value: '' }))];
+    });
+  };
+
+  // Rows with a name but no value (such as unused suggestions) are left out rather than refused
+  const specsToSave = () => specs
+    .map((row) => ({ label: row.label.trim(), value: row.value.trim() }))
+    .filter((row) => row.value);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -193,6 +218,8 @@ export function ProductForm() {
       let imageUrl = formData.imageUrl;
       const productId = isEdit ? id! : formData.id;
       const variantsJson = getVariantsJson();
+      const filledSpecs = specsToSave();
+      const specsJson = filledSpecs.length ? JSON.stringify(filledSpecs) : null;
 
       if (!isEdit) {
         const productData = {
@@ -207,6 +234,8 @@ export function ProductForm() {
           stock: parseInt(formData.stock),
           discount: parseInt(formData.discount),
           variants: variantsJson,
+          brand: formData.brand.trim() || null,
+          specifications: specsJson,
         };
         await adminApi.createProduct(productData);
       }
@@ -234,6 +263,8 @@ export function ProductForm() {
         discount: parseInt(formData.discount),
         imageUrl,
         variants: variantsJson,
+        brand: formData.brand.trim() || null,
+        specifications: specsJson,
       };
 
       await adminApi.updateProduct(productId, productData);
@@ -434,6 +465,19 @@ export function ProductForm() {
           </div>
 
           <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Brand</label>
+            <input
+              type="text"
+              name="brand"
+              value={formData.brand}
+              onChange={handleChange}
+              className="input-field"
+              maxLength={100}
+              placeholder="e.g., UltraTech, Finolex, Asian Paints"
+            />
+          </div>
+
+          <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Stock</label>
             <input
               type="number"
@@ -508,6 +552,62 @@ export function ProductForm() {
               rows={3}
             />
           </div>
+        </div>
+
+        {/* Specifications: shown as a table on the product page in the app */}
+        <div className="mt-6 pt-6 border-t">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <label className="block text-sm font-medium text-gray-700">Specifications (Optional)</label>
+            <button
+              type="button"
+              onClick={addSuggestedSpecs}
+              disabled={!formData.categoryId}
+              title={formData.categoryId ? '' : 'Choose a category first'}
+              className="btn-secondary text-sm"
+            >
+              Add suggested rows
+            </button>
+          </div>
+          <p className="text-xs text-gray-500 mb-4">
+            Facts customers compare, e.g. Grade: OPC 53, Thickness: 18 mm. Take them from the pack or the brand's catalogue.
+            Rows left without a value are not saved.
+          </p>
+          {specs.map((row, index) => (
+            <div key={index} className="flex gap-2 mb-2">
+              <input
+                type="text"
+                value={row.label}
+                onChange={(e) => updateSpec(index, 'label', e.target.value)}
+                placeholder="Name, e.g. Grade"
+                maxLength={60}
+                className="input-field w-2/5"
+              />
+              <input
+                type="text"
+                value={row.value}
+                onChange={(e) => updateSpec(index, 'value', e.target.value)}
+                placeholder="Value, e.g. OPC 53"
+                maxLength={300}
+                className="input-field flex-1"
+              />
+              <button
+                type="button"
+                onClick={() => setSpecs(specs.filter((_, i) => i !== index))}
+                aria-label="Remove this specification"
+                className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => setSpecs([...specs, { label: '', value: '' }])}
+            className="btn-secondary text-sm"
+          >
+            <PlusIcon className="w-4 h-4 inline mr-1" />
+            Add a row
+          </button>
         </div>
 
         {/* Product Variants Section */}

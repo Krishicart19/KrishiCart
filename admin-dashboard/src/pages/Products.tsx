@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PlusIcon, PencilIcon, TrashIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import { ArrowUpTrayIcon, PlusIcon, PencilIcon, TrashIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import { adminApi, sellingPrice } from '../api/adminApi';
 import type { Product, Category } from '../api/adminApi';
 
@@ -113,10 +113,16 @@ export function Products() {
           <h1 className="page-title">Products</h1>
           <p className="page-subtitle">Prices, photos and stock of everything you sell</p>
         </div>
-        <Link to="/products/new" className="btn-primary self-start sm:self-auto">
-          <PlusIcon className="w-5 h-5" />
-          Add product
-        </Link>
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+          <Link to="/products/import" className="btn-secondary">
+            <ArrowUpTrayIcon className="w-5 h-5" />
+            Bulk upload
+          </Link>
+          <Link to="/products/new" className="btn-primary">
+            <PlusIcon className="w-5 h-5" />
+            Add product
+          </Link>
+        </div>
       </div>
 
       <div className="card mb-6 p-4">
@@ -125,7 +131,7 @@ export function Products() {
             <MagnifyingGlassIcon className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search by product name"
+              placeholder="Search by product name or brand"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="input-field pl-10"
@@ -199,7 +205,7 @@ export function Products() {
                           )}
                           <div>
                             <Link to={`/products/${product.id}/edit`} className="font-semibold text-gray-900 hover:text-[#1B7F3A]">{product.name}</Link>
-                            <p className="text-sm text-gray-500">{product.unit}</p>
+                            <p className="text-sm text-gray-500">{[product.brand, product.unit].filter(Boolean).join(' · ')}</p>
                           </div>
                         </div>
                       </td>
