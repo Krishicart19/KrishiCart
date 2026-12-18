@@ -14,14 +14,16 @@ import { ReferFriendCard } from '../components/ReferFriendCard';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
-const DARK = '#173B2B';
-const GREEN = '#1B7F3A';
-// Soft yellows, calmer than the shop's header
-const YELLOW = '#FFE066';
-const PALE_YELLOW = '#FFF1B8';
-const CREAM = '#FFF8E1';
-const MUTED = '#738078';
-const BORDER = '#EEEBE0';
+// Same colours as Your orders: no green, charcoal for texts and blue for icons and what can be tapped
+const DARK = '#1F2430';
+const BLUE = '#2459D6';
+const PALE_BLUE = '#E7EEFF';
+const MUTED = '#737985';
+const BORDER = '#ECEEF0';
+const PAGE = '#F5F6F7';
+// Two light yellows: for the name card and buttons, and for the tiles
+const YELLOW = '#FFEC99';
+const PALE_YELLOW = '#FFF6D1';
 
 const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
@@ -89,7 +91,7 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
           <Text numberOfLines={1} style={styles.heroName}>{user.fullName}</Text>
           <Text style={styles.heroDetail}>+91 {user.mobileNumber}</Text>
           <View style={styles.memberPill}>
-            <Ionicons name="leaf" size={11} color={GREEN} />
+            <Ionicons name="leaf" size={11} color={BLUE} />
             <Text style={styles.memberText}>Member since {memberSince}</Text>
           </View>
         </View>
@@ -125,7 +127,7 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
         <Section title="Other addresses you've used">
           {otherAddresses.map((saved, index) => (
             <View key={`${saved.deliveryAddress}-${saved.pinCode}-${index}`} style={[styles.addressRow, index === otherAddresses.length - 1 && styles.rowLast]}>
-              <Ionicons name="home-outline" size={18} color={GREEN} />
+              <Ionicons name="home-outline" size={18} color={BLUE} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.addressName}>{saved.userName} · {saved.userMobile}</Text>
                 <Text style={styles.addressText}>{saved.deliveryAddress}{saved.pinCode ? ` – ${saved.pinCode}` : ''}</Text>
@@ -164,7 +166,7 @@ function Stat({ label, value, onPress, highlight = false }: { label: string; val
   return (
     <Pressable disabled={!onPress} onPress={onPress} style={[styles.stat, highlight && styles.statHighlight]}>
       {value === null
-        ? <ActivityIndicator size="small" color={GREEN} style={{ height: 22 }} />
+        ? <ActivityIndicator size="small" color={BLUE} style={{ height: 22 }} />
         : <Text numberOfLines={1} adjustsFontSizeToFit style={styles.statValue}>{value}</Text>}
       <Text style={styles.statLabel}>{label}</Text>
     </Pressable>
@@ -178,7 +180,7 @@ function Section({ title, action, children }: { title: string; action?: { label:
         <Text style={styles.sectionTitle}>{title}</Text>
         {action && (
           <Pressable onPress={action.onPress} hitSlop={8} style={styles.sectionAction}>
-            <Ionicons name={action.icon} size={15} color={GREEN} />
+            <Ionicons name={action.icon} size={15} color={BLUE} />
             <Text style={styles.sectionActionText}>{action.label}</Text>
           </Pressable>
         )}
@@ -191,7 +193,7 @@ function Section({ title, action, children }: { title: string; action?: { label:
 function DetailRow({ icon, label, value, last = false }: { icon: IoniconName; label: string; value: string; last?: boolean }) {
   return (
     <View style={[styles.row, last && styles.rowLast]}>
-      <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={GREEN} /></View>
+      <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={BLUE} /></View>
       <View style={{ flex: 1 }}>
         <Text style={styles.rowLabel}>{label}</Text>
         <Text style={styles.rowValue}>{value}</Text>
@@ -202,8 +204,8 @@ function DetailRow({ icon, label, value, last = false }: { icon: IoniconName; la
 
 function MenuRow({ icon, label, hint, onPress, last = false }: { icon: IoniconName; label: string; hint?: string; onPress?: () => void; last?: boolean }) {
   return (
-    <Pressable disabled={!onPress} onPress={onPress} style={({ pressed }) => [styles.row, last && styles.rowLast, pressed && { backgroundColor: '#FBFAF5' }]}>
-      <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={GREEN} /></View>
+    <Pressable disabled={!onPress} onPress={onPress} style={({ pressed }) => [styles.row, last && styles.rowLast, pressed && { backgroundColor: PAGE }]}>
+      <View style={styles.rowIcon}><Ionicons name={icon} size={17} color={BLUE} /></View>
       <View style={{ flex: 1 }}>
         <Text style={styles.menuLabel}>{label}</Text>
         {hint ? <Text style={styles.rowLabel}>{hint}</Text> : null}
@@ -282,25 +284,25 @@ function Field({ label, ...inputProps }: { label: string } & ComponentProps<type
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: '#FBFAF5', flex: 1 },
+  page: { backgroundColor: PAGE, flex: 1 },
   content: { paddingBottom: 158, paddingHorizontal: 12, paddingTop: 18 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
   title: { color: DARK, fontSize: 21, fontWeight: '700' },
 
-  hero: { alignItems: 'center', backgroundColor: PALE_YELLOW, borderRadius: 20, flexDirection: 'row', gap: 14, overflow: 'hidden', padding: 18 },
+  hero: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 20, flexDirection: 'row', gap: 14, overflow: 'hidden', padding: 18 },
   // A lighter circle peeking in from the corner
   heroDecor: { backgroundColor: 'rgba(255, 255, 255, 0.45)', borderRadius: 90, height: 180, position: 'absolute', right: -60, top: -70, width: 180 },
-  avatar: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: YELLOW, borderRadius: 34, borderWidth: 3, height: 68, justifyContent: 'center', width: 68 },
+  avatar: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#FFFFFF', borderRadius: 34, borderWidth: 3, height: 68, justifyContent: 'center', width: 68 },
   avatarText: { color: DARK, fontSize: 24, fontWeight: '800' },
   heroName: { color: DARK, fontSize: 20, fontWeight: '700' },
-  heroDetail: { color: '#4A5A52', fontSize: 13, marginTop: 2 },
+  heroDetail: { color: 'rgba(31, 36, 48, 0.78)', fontSize: 13, marginTop: 2 },
   memberPill: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: 'rgba(255, 255, 255, 0.75)', borderRadius: 999, flexDirection: 'row', gap: 4, marginTop: 8, paddingHorizontal: 9, paddingVertical: 3 },
   memberText: { color: DARK, fontSize: 12, fontWeight: '700' },
 
   statsRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  // White tiles; the highlighted one is pale yellow
-  stat: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 14, borderWidth: 1, flex: 1, paddingHorizontal: 6, paddingVertical: 12 },
-  statHighlight: { backgroundColor: CREAM, borderColor: YELLOW },
+  // Light yellow tiles like Your orders; the one that needs attention gets a blue edge
+  stat: { alignItems: 'center', backgroundColor: PALE_YELLOW, borderColor: PALE_YELLOW, borderRadius: 14, borderWidth: 1, flex: 1, paddingHorizontal: 6, paddingVertical: 12 },
+  statHighlight: { backgroundColor: YELLOW, borderColor: BLUE },
   statValue: { color: DARK, fontSize: 18, fontWeight: '700' },
   statLabel: { color: MUTED, fontSize: 12, marginTop: 2 },
 
@@ -308,24 +310,24 @@ const styles = StyleSheet.create({
   sectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 4 },
   sectionTitle: { color: MUTED, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase' },
   sectionAction: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  sectionActionText: { color: GREEN, fontSize: 13, fontWeight: '700' },
-  card: { backgroundColor: '#FFFFFF', borderColor: BORDER, borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  sectionActionText: { color: BLUE, fontSize: 13, fontWeight: '700' },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 20, boxShadow: '0px 2px 10px rgba(31, 36, 48, 0.06)', overflow: 'hidden' },
 
-  row: { alignItems: 'center', borderBottomColor: '#F4F2EA', borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  row: { alignItems: 'center', borderBottomColor: BORDER, borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   rowLast: { borderBottomWidth: 0 },
-  rowIcon: { alignItems: 'center', backgroundColor: CREAM, borderRadius: 10, height: 34, justifyContent: 'center', width: 34 },
+  rowIcon: { alignItems: 'center', backgroundColor: PALE_BLUE, borderRadius: 10, height: 34, justifyContent: 'center', width: 34 },
   rowLabel: { color: MUTED, fontSize: 12 },
   rowValue: { color: DARK, fontSize: 14, fontWeight: '600', marginTop: 2 },
   menuLabel: { color: DARK, fontSize: 14, fontWeight: '600' },
 
-  addressRow: { borderBottomColor: '#F4F2EA', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  addressRow: { borderBottomColor: BORDER, borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   addressName: { color: DARK, fontSize: 13, fontWeight: '700' },
   addressText: { color: MUTED, fontSize: 12, lineHeight: 17, marginTop: 2 },
 
   editCard: { padding: 14 },
   field: { marginBottom: 12 },
   fieldLabel: { color: MUTED, fontSize: 12, marginBottom: 6 },
-  input: { backgroundColor: '#FBFAF5', borderColor: BORDER, borderRadius: 10, borderWidth: 1, color: DARK, fontSize: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  input: { backgroundColor: PAGE, borderColor: BORDER, borderRadius: 10, borderWidth: 1, color: DARK, fontSize: 14, paddingHorizontal: 12, paddingVertical: 10 },
   inputMultiline: { minHeight: 70, textAlignVertical: 'top' },
   editNote: { color: MUTED, fontSize: 12 },
   errorBox: { alignItems: 'center', backgroundColor: '#FFF5F5', borderRadius: 10, flexDirection: 'row', gap: 6, marginTop: 12, padding: 10 },
@@ -336,6 +338,6 @@ const styles = StyleSheet.create({
   saveButton: { alignItems: 'center', backgroundColor: YELLOW, borderRadius: 10, flex: 1, justifyContent: 'center', paddingVertical: 12 },
   saveText: { color: DARK, fontSize: 14, fontWeight: '700' },
 
-  signOutButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#F0DAD7', borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 24, paddingVertical: 14 },
+  signOutButton: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#F0DAD7', borderRadius: 14, borderWidth: 1, boxShadow: '0px 2px 10px rgba(31, 36, 48, 0.06)', flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 24, paddingVertical: 14 },
   signOutText: { color: '#B3261E', fontSize: 15, fontWeight: '700' },
 });
