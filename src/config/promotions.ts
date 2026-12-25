@@ -10,7 +10,7 @@ export const TICKER_MESSAGES = [
 ];
 
 export type PromoBannerConfig = {
-  // Full image for the banner (any https URL, e.g. a Cloudinary upload). When empty, the designed banner is shown.
+  // Full image for the banner (any https URL, e.g. one uploaded in the admin). When empty, the designed banner is shown.
   imageUrl: string;
   title: string;
   subtitle: string;
