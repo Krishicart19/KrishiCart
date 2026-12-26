@@ -111,8 +111,8 @@ describe('sign-up and sign-in codes', () => {
     assert.equal((await request(app).post('/api/auth/signin').send({ mobileNumber, password, code })).status, 401);
   });
 
-  it('needs no code while OTP_REQUIRED is false, but still the password', async () => {
-    process.env.OTP_REQUIRED = 'false';
+  it('needs no code unless OTP_REQUIRED is true, but still the password', async () => {
+    delete process.env.OTP_REQUIRED;
     try {
       const created = await request(app).post('/api/auth/signup').send(details);
       assert.equal(created.status, 201);

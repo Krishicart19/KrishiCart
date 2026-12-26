@@ -16,8 +16,8 @@ const RESET_MAX_ATTEMPTS = 5;
 // What the customer can fix (shown as-is): a wrong or expired code
 export class PasswordResetError extends Error {}
 
-// OTP_REQUIRED=false in backend/.env turns the SMS codes at sign-up and sign-in off, for the time without a real SMS provider
-export const otpRequired = () => process.env.OTP_REQUIRED !== 'false';
+// Customers sign up and sign in with their password only. OTP_REQUIRED=true in backend/.env adds an SMS code to both
+export const otpRequired = () => process.env.OTP_REQUIRED === 'true';
 
 const JWT_SECRET = env.jwtSecret;
 const JWT_EXPIRES_IN = '7d';
