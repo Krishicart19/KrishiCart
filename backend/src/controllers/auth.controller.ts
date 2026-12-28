@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { AuthService, PasswordResetError, ProfileUpdateError } from '../services/auth.service';
 import { LoginCodeSendError } from '../services/loginCode.service';
+import { smsReady } from '../services/sms.service';
 import { ReferralService } from '../services/referral.service';
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -142,6 +143,11 @@ export const AuthController = {
       }
       res.status(500).json({ error: 'Failed to update profile' });
     }
+  },
+
+  // Without SMS the app sends customers to the shop, whose owner can reset the password in the dashboard
+  resetOptions(_req: Request, res: Response): void {
+    res.json({ sms: smsReady() });
   },
 
   // Always the same answer, registered number or not, so this can't be used to find out who has an account

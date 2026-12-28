@@ -348,6 +348,13 @@ export const api = {
     return result;
   },
 
+  // Whether reset codes can be sent by SMS; if not, customers are sent to the shop
+  async canResetBySms(): Promise<boolean> {
+    const response = await fetch(`${API_BASE}/auth/reset-options`);
+    if (!response.ok) throw new Error('Failed to load reset options');
+    return (await response.json()).sms === true;
+  },
+
   // Texts a reset code; the reply is the same whether or not the number has an account
   async requestPasswordReset(mobileNumber: string): Promise<string> {
     const response = await fetch(`${API_BASE}/auth/forgot-password`, {

@@ -11,7 +11,8 @@ type AuthContextType = {
   signUp: (data: SignUpData, code?: string) => Promise<boolean>;
   signIn: (data: SignInData, code?: string) => Promise<boolean>;
   signOut: () => Promise<void>;
-  updateProfile: (data: Partial<SignUpData>) => Promise<void>;
+  // A new password also needs the current one
+  updateProfile: (data: Partial<SignUpData> & { currentPassword?: string }) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -78,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
-  const updateProfile = useCallback(async (data: Partial<SignUpData>) => {
+  const updateProfile = useCallback(async (data: Partial<SignUpData> & { currentPassword?: string }) => {
     if (!token) throw new Error('Not authenticated');
     const { token: newToken, ...updatedUser } = await api.updateProfile(token, data);
     // A password change revokes the old token and sends a replacement, so this device stays signed in

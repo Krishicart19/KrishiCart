@@ -132,6 +132,27 @@ describe('sign-up and sign-in codes', () => {
   });
 });
 
+describe('password reset options', () => {
+  it('offers SMS only when a provider has all its keys', async () => {
+    const names = ['SMS_PROVIDER', 'MSG91_AUTH_KEY', 'MSG91_TEMPLATE_ID'];
+    const saved = names.map((name) => process.env[name]);
+    const offered = async (...values: string[]) => {
+      names.forEach((name, index) => { process.env[name] = values[index]; });
+      return (await request(app).get('/api/auth/reset-options')).body.sms;
+    };
+    try {
+      assert.equal(await offered('console', '', ''), false);
+      assert.equal(await offered('msg91', 'key', ''), false);
+      assert.equal(await offered('msg91', 'key', 'template'), true);
+    } finally {
+      names.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
+    }
+  });
+});
+
 describe('changing the password', () => {
   it('needs the current password', async () => {
     const customer = await signUpCustomer();

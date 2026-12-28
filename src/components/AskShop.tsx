@@ -1,17 +1,17 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Typography';
-import { callShop, chatWithShop, hasShopPhone } from '../config/support';
+import { callShop, hasShopPhone } from '../config/support';
 
-// "Need help? Ask us" on the product page, with WhatsApp and Call buttons. Hidden until the shop's number is set
-export function AskShop({ productName }: { productName: string }) {
+// WhatsApp and Call buttons, on the product page and for a forgotten password. Hidden until the shop's number is set
+export function AskShop({ onWhatsApp }: { onWhatsApp: () => void }) {
   if (!hasShopPhone) return null;
 
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Need help? Ask us</Text>
       <View style={styles.buttons}>
-        <Pressable onPress={() => chatWithShop(productName)} accessibilityRole="button" style={({ pressed }) => [styles.button, styles.whatsapp, pressed && styles.pressed]}>
+        <Pressable onPress={onWhatsApp} accessibilityRole="button" style={({ pressed }) => [styles.button, styles.whatsapp, pressed && styles.pressed]}>
           <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
           <Text style={styles.whatsappText}>WhatsApp</Text>
         </Pressable>

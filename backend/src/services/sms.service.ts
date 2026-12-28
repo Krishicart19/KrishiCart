@@ -11,6 +11,15 @@ import path from 'path';
 
 export class SmsNotConfiguredError extends Error {}
 
+// Whether texts really reach customers; the app offers SMS password resets only then
+export function smsReady(): boolean {
+  const env = process.env;
+  const provider = (env.SMS_PROVIDER || 'console').toLowerCase();
+  if (provider === 'twilio') return Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM);
+  if (provider === 'msg91') return Boolean(env.MSG91_AUTH_KEY && env.MSG91_TEMPLATE_ID);
+  return false;
+}
+
 const withCountryCode = (mobileNumber: string) => `91${mobileNumber}`;
 
 async function sendWithTwilio(mobileNumber: string, message: string): Promise<void> {

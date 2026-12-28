@@ -9,9 +9,17 @@ export const hasShopPhone = /^\d{10}$/.test(SHOP_PHONE);
 
 // Opens a chat with the shop, with a first message filled in; about a product when one is given
 export function chatWithShop(productName?: string) {
-  const message = translateNow(productName
+  openChat(productName
     ? `Hello KrishiCart, I want to know more about ${productName}.`
     : 'Hello KrishiCart, I need help.');
+}
+
+export function askShopForPassword() {
+  openChat('Hello KrishiCart, I forgot my password. Please help me reset it.');
+}
+
+function openChat(text: string) {
+  const message = translateNow(text);
   Linking.openURL(`https://wa.me/91${SHOP_PHONE}?text=${encodeURIComponent(message)}`).catch(() => {});
 }
 

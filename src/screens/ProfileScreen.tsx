@@ -12,6 +12,9 @@ import { api, Order, SavedAddress } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { ReferFriendCard } from '../components/ReferFriendCard';
 
+// Matches the backend's rule
+const PASSWORD_MIN_LENGTH = 8;
+
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 // Same colours as Your orders: no green, charcoal for texts and blue for icons and what can be tapped
@@ -41,6 +44,7 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [editing, setEditing] = useState(false);
+  const [password, setPassword] = useState<'closed' | 'open' | 'changed'>('closed');
 
   useEffect(() => {
     if (!user || !token) return;
@@ -120,6 +124,20 @@ export function ProfileScreen({ onBack, onOpenOrders }: ProfileScreenProps) {
           <DetailRow icon="call-outline" label="Mobile" value={`+91 ${user.mobileNumber}`} />
           <DetailRow icon="mail-outline" label="Email" value={user.email || '—'} />
           <DetailRow icon="location-outline" label="Delivery address" value={user.address ? `${user.address}${user.pinCode ? ` – ${user.pinCode}` : ''}` : 'Not added yet'} last />
+        </Section>
+      )}
+
+      {password === 'open' ? (
+        <ChangePassword
+          onCancel={() => setPassword('closed')}
+          onSave={async (currentPassword, newPassword) => {
+            await updateProfile({ currentPassword, password: newPassword });
+            setPassword('changed');
+          }}
+        />
+      ) : (
+        <Section title="Security">
+          <MenuRow icon="key-outline" label="Change password" hint={password === 'changed' ? 'Password changed' : undefined} onPress={() => setPassword('open')} last />
         </Section>
       )}
 
@@ -254,23 +272,72 @@ function EditDetails({ initial, onCancel, onSave }: { initial: EditableDetails; 
         <Field label="PIN code" value={values.pinCode} onChangeText={set('pinCode')} keyboardType="number-pad" maxLength={6} />
         <Text style={styles.editNote}>Your mobile number and email can't be changed here.</Text>
 
-        {error && (
-          <View style={styles.errorBox}>
-            <Ionicons name="alert-circle-outline" size={16} color="#B3261E" />
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        )}
-
-        <View style={styles.editActions}>
-          <Pressable onPress={onCancel} disabled={saving} style={styles.cancelButton}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </Pressable>
-          <Pressable onPress={save} disabled={saving} style={({ pressed }) => [styles.saveButton, (pressed || saving) && { opacity: 0.7 }]}>
-            {saving ? <ActivityIndicator size="small" color={DARK} /> : <Text style={styles.saveText}>Save changes</Text>}
-          </Pressable>
-        </View>
+        <FormFooter error={error} saving={saving} saveLabel="Save changes" onCancel={onCancel} onSave={save} />
       </View>
     </View>
+  );
+}
+
+// Needs the current password too, so someone holding an unlocked phone can't take over the account
+function ChangePassword({ onCancel, onSave }: { onCancel: () => void; onSave: (currentPassword: string, newPassword: string) => Promise<void> }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    if (!current) return setError('Enter your current password');
+    if (next.length < PASSWORD_MIN_LENGTH) return setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
+    if (next !== again) return setError('Passwords do not match');
+
+    setError(null);
+    setSaving(true);
+    try {
+      await onSave(current, next);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Something went wrong. Please try again.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Change password</Text>
+      </View>
+      <View style={[styles.card, styles.editCard]}>
+        <Field label="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoCapitalize="none" autoComplete="current-password" />
+        <Field label="New password" value={next} onChangeText={setNext} placeholder={`Min ${PASSWORD_MIN_LENGTH} characters`} secureTextEntry autoCapitalize="none" autoComplete="new-password" />
+        <Field label="Confirm new password" value={again} onChangeText={setAgain} secureTextEntry autoCapitalize="none" autoComplete="new-password" />
+        <Text style={styles.editNote}>Your other phones will be signed out.</Text>
+
+        <FormFooter error={error} saving={saving} saveLabel="Change password" onCancel={onCancel} onSave={save} />
+      </View>
+    </View>
+  );
+}
+
+// The error, if any, with Cancel and save buttons under it
+function FormFooter({ error, saving, saveLabel, onCancel, onSave }: { error: string | null; saving: boolean; saveLabel: string; onCancel: () => void; onSave: () => void }) {
+  return (
+    <>
+      {error && (
+        <View style={styles.errorBox}>
+          <Ionicons name="alert-circle-outline" size={16} color="#B3261E" />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      )}
+
+      <View style={styles.editActions}>
+        <Pressable onPress={onCancel} disabled={saving} style={styles.cancelButton}>
+          <Text style={styles.cancelText}>Cancel</Text>
+        </Pressable>
+        <Pressable onPress={onSave} disabled={saving} style={({ pressed }) => [styles.saveButton, (pressed || saving) && { opacity: 0.7 }]}>
+          {saving ? <ActivityIndicator size="small" color={DARK} /> : <Text style={styles.saveText}>{saveLabel}</Text>}
+        </Pressable>
+      </View>
+    </>
   );
 }
 

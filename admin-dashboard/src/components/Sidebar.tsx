@@ -6,6 +6,7 @@ import {
   TagIcon,
   MegaphoneIcon,
   UsersIcon,
+  KeyIcon,
   TruckIcon,
   CurrencyRupeeIcon,
   MapIcon,
@@ -39,8 +40,15 @@ const groups: { title: string; ownerOnly?: boolean; items: NavItem[] }[] = [
       { name: 'Places', href: '/places', icon: MapPinIcon, hint: 'Shop & godowns on the map' },
     ],
   },
-  // Managing admin accounts is for the owner only
-  { title: 'Team', ownerOnly: true, items: [{ name: 'Admins', href: '/admins', icon: UsersIcon, hint: 'Who can sign in' }] },
+  // Customer passwords and admin accounts are for the owner only
+  {
+    title: 'People',
+    ownerOnly: true,
+    items: [
+      { name: 'Customers', href: '/customers', icon: KeyIcon, hint: 'Reset a forgotten password' },
+      { name: 'Admins', href: '/admins', icon: UsersIcon, hint: 'Who can sign in' },
+    ],
+  },
 ];
 
 export function Sidebar({ open, onClose, paymentsToCheck, newTrips }: { open: boolean; onClose: () => void; paymentsToCheck: number; newTrips: number }) {

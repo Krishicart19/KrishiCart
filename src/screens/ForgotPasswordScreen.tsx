@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/Typography';
 import { api } from '../api';
+import { AskShop } from '../components/AskShop';
+import { askShopForPassword, hasShopPhone } from '../config/support';
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -9,9 +11,12 @@ type Props = {
   onBackToSignIn: () => void;
 };
 
-// Two steps: enter the mobile number to get an SMS code, then enter the code with a new password.
+// Until the server can send SMS, customers are asked to contact the shop, which gives them a new password.
+// With SMS there are two steps: enter the mobile number to get an SMS code, then enter the code with a new password.
 // Afterwards the customer signs in again with the new password (every device is signed out).
 export function ForgotPasswordScreen({ onBackToSignIn }: Props) {
+  // null while the server is asked
+  const [bySms, setBySms] = useState<boolean | null>(hasShopPhone ? null : true);
   const [step, setStep] = useState<'number' | 'code' | 'done'>('number');
   const [mobileNumber, setMobileNumber] = useState('');
   const [code, setCode] = useState('');
@@ -20,6 +25,14 @@ export function ForgotPasswordScreen({ onBackToSignIn }: Props) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!hasShopPhone) return;
+    let open = true;
+    // Contacting the shop works even when the server can't be reached
+    api.canResetBySms().catch(() => false).then((sms) => { if (open) setBySms(sms); });
+    return () => { open = false; };
+  }, []);
 
   const run = async (action: () => Promise<void>) => {
     setError('');
@@ -64,6 +77,25 @@ export function ForgotPasswordScreen({ onBackToSignIn }: Props) {
       setStep('done');
     });
   };
+
+  if (!bySms) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+        {bySms === null ? <ActivityIndicator color="#173B2B" /> : (
+          <>
+            <View style={styles.header}>
+              <Text style={styles.title}>Reset your password</Text>
+              <Text style={styles.subtitle}>Call or WhatsApp us from your registered mobile number. We will check that it is you and give you a new password.</Text>
+            </View>
+            <View style={styles.form}><AskShop onWhatsApp={askShopForPassword} /></View>
+          </>
+        )}
+        <Pressable onPress={onBackToSignIn} style={styles.linkRow}>
+          <Text style={styles.mutedLink}>Back to sign in</Text>
+        </Pressable>
+      </ScrollView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>

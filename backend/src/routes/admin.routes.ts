@@ -5,6 +5,7 @@ import path from 'path';
 import { AdminAuthController } from '../controllers/admin.auth.controller';
 import { AdminProductController } from '../controllers/admin.product.controller';
 import { AdminCategoryController } from '../controllers/admin.category.controller';
+import { AdminCustomerController } from '../controllers/admin.customer.controller';
 import { AdminUploadController } from '../controllers/admin.upload.controller';
 import { AdminOrderController } from '../controllers/order.controller';
 import { AdminPromotionController } from '../controllers/promotion.controller';
@@ -45,6 +46,10 @@ router.get('/auth/profile', AdminAuthController.getProfile);
 router.post('/auth/logout', AdminAuthController.logout);
 router.get('/auth/admins', ownerOnlyMiddleware, AdminAuthController.listAdmins);
 router.post('/auth/create', ownerOnlyMiddleware, AdminAuthController.createAdmin);
+
+// Customers who forgot their password. Owner only: a new password gives access to the account
+router.get('/customers', ownerOnlyMiddleware, AdminCustomerController.find);
+router.post('/customers/:id/reset-password', ownerOnlyMiddleware, AdminCustomerController.resetPassword);
 
 // Dashboard
 router.get('/dashboard/stats', async (req, res) => {

@@ -34,6 +34,18 @@ export type Admin = {
   updatedAt: string;
 };
 
+// What the owner sees to check who is calling before resetting their password
+export type Customer = {
+  id: string;
+  fullName: string;
+  mobileNumber: string;
+  address: string;
+  pinCode: string;
+  createdAt: string;
+  orderCount: number;
+  lastOrder: { id: number; totalAmount: number; createdAt: string } | null;
+};
+
 export type Category = {
   id: string;
   name: string;
@@ -304,6 +316,18 @@ export const adminApi = {
   async createAdmin(name: string, email: string, password: string) {
     const { data } = await api.post<Admin>('/auth/create', { name, email, password });
     return data;
+  },
+
+  // Customers (owner only)
+  async findCustomer(mobile: string) {
+    const { data } = await api.get<Customer>('/customers', { params: { mobile } });
+    return data;
+  },
+
+  // The new password comes back this once; the server keeps only its hash
+  async resetCustomerPassword(id: string) {
+    const { data } = await api.post<{ password: string }>(`/customers/${id}/reset-password`);
+    return data.password;
   },
 
   // Dashboard

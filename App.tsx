@@ -17,6 +17,7 @@ import type { FlatList as FlatListType, HostInstance, NativeScrollEvent, NativeS
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackButton } from './src/components/BackButton';
 import { AskShop } from './src/components/AskShop';
+import { chatWithShop } from './src/config/support';
 import { LanguageProvider, showMessage, translateNow } from './src/i18n/LanguageContext';
 import { searchable } from './src/i18n/translate';
 import { ProductCard } from './src/components/ProductCard';
@@ -2410,7 +2411,7 @@ function ProductDetails({ product, onBack, onAdd, onChangeQuantity, cart, produc
           {isLowStock(product) && <Text style={styles.detailLowStock}>Hurry, only {product.stock} left in stock</Text>}
           <DeliveryPromiseLine style={styles.detailDeliveryPromise} />
           <TrustStrip />
-          <AskShop productName={product.name} />
+          <AskShop onWhatsApp={() => chatWithShop(product.name)} />
 
           {variantEntries.map(([groupName, options]) => (
             <View key={groupName} style={styles.variantSection}>

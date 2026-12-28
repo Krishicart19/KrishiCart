@@ -10,6 +10,7 @@ import { Categories } from './pages/Categories';
 import { CategoryForm } from './pages/CategoryForm';
 import { Promotions } from './pages/Promotions';
 import { Orders } from './pages/Orders';
+import { Customers } from './pages/Customers';
 import { Admins } from './pages/Admins';
 import { Drivers } from './pages/Drivers';
 import { Trips } from './pages/Trips';
@@ -37,6 +38,7 @@ function App() {
             <Route path="drivers" element={<Drivers />} />
             <Route path="vehicle-rates" element={<VehicleRates />} />
             <Route path="places" element={<Places />} />
+            <Route path="customers" element={<Customers />} />
             <Route path="admins" element={<Admins />} />
           </Route>
         </Routes>
